@@ -71,7 +71,7 @@ export function resolveTelegramAutoThreadId(params: {
   return context.currentThreadTs;
 }
 
-function resolveAttachmentMaxBytes(params: {
+export function resolveAttachmentMaxBytes(params: {
   cfg: OpenClawConfig;
   channel: ChannelId;
   accountId?: string | null;

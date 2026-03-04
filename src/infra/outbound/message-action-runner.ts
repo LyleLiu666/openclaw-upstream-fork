@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import type { AgentToolResult } from "@mariozechner/pi-agent-core";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import {
@@ -14,6 +16,10 @@ import type {
 } from "../../channels/plugins/types.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { getAgentScopedMediaLocalRoots } from "../../media/local-roots.js";
+import { extensionForMime } from "../../media/mime.js";
+import { MEDIA_MAX_BYTES } from "../../media/store.js";
+import { unlinkIfExists } from "../../media/temp-files.js";
+import { buildRandomTempFilePath } from "../../plugin-sdk/temp-path.js";
 import { buildChannelAccountBindings } from "../../routing/bindings.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { type GatewayClientMode, type GatewayClientName } from "../../utils/message-channel.js";
@@ -32,6 +38,7 @@ import {
   parseCardParam,
   parseComponentsParam,
   readBooleanParam,
+  resolveAttachmentMaxBytes,
   resolveAttachmentMediaPolicy,
   resolveSlackAutoThreadId,
   resolveTelegramAutoThreadId,
@@ -209,6 +216,98 @@ async function maybeApplyCrossContextMarker(params: {
     decoration,
     preferComponents: params.preferComponents,
   });
+}
+
+function normalizeInlineBase64Input(params: { raw: string; contentType?: string }): {
+  base64: string;
+  contentType?: string;
+} {
+  const trimmed = params.raw.trim();
+  const match = /^data:([^;]+);base64,([\s\S]*)$/i.exec(trimmed);
+  if (!match) {
+    return { base64: trimmed, contentType: params.contentType };
+  }
+  const [, mimeType, payload] = match;
+  return {
+    base64: payload.trim(),
+    contentType: params.contentType ?? mimeType,
+  };
+}
+
+function decodeBase64Attachment(raw: string): Buffer {
+  const compact = raw.replace(/\s+/g, "");
+  if (!compact) {
+    throw new Error("buffer is empty");
+  }
+  const normalized = compact.replace(/-/g, "+").replace(/_/g, "/");
+  const remainder = normalized.length % 4;
+  if (remainder === 1) {
+    throw new Error("buffer is not valid base64");
+  }
+  const padded = remainder === 0 ? normalized : `${normalized}${remainder === 2 ? "==" : "="}`;
+  return Buffer.from(padded, "base64");
+}
+
+function inferBufferAttachmentExtension(params: {
+  contentType?: string;
+  filename?: string;
+}): string | undefined {
+  const normalizedContentType = params.contentType?.split(";")[0]?.trim();
+  const byMime = extensionForMime(normalizedContentType);
+  if (byMime) {
+    return byMime;
+  }
+  const fileName = params.filename?.trim();
+  const byName = fileName ? path.extname(fileName) : "";
+  return byName || undefined;
+}
+
+async function materializeSendBufferMedia(params: {
+  cfg: OpenClawConfig;
+  channel: ChannelId;
+  accountId?: string | null;
+  args: Record<string, unknown>;
+  dryRun: boolean;
+}): Promise<{ mediaUrl?: string; cleanupPath?: string }> {
+  const rawBuffer = readStringParam(params.args, "buffer", { trim: false });
+  if (!rawBuffer) {
+    return {};
+  }
+
+  const contentTypeParam =
+    readStringParam(params.args, "contentType") ?? readStringParam(params.args, "mimeType");
+  const normalized = normalizeInlineBase64Input({
+    raw: rawBuffer,
+    contentType: contentTypeParam ?? undefined,
+  });
+  const decoded = decodeBase64Attachment(normalized.base64);
+  const maxBytes =
+    resolveAttachmentMaxBytes({
+      cfg: params.cfg,
+      channel: params.channel,
+      accountId: params.accountId,
+    }) ?? MEDIA_MAX_BYTES;
+  if (decoded.byteLength > maxBytes) {
+    throw new Error(`Media exceeds ${(maxBytes / (1024 * 1024)).toFixed(0)}MB limit`);
+  }
+
+  const extension = inferBufferAttachmentExtension({
+    contentType: normalized.contentType,
+    filename: readStringParam(params.args, "filename") ?? undefined,
+  });
+
+  if (params.dryRun) {
+    return {
+      mediaUrl: `buffer://attachment${extension ?? ""}`,
+    };
+  }
+
+  const tempPath = buildRandomTempFilePath({
+    prefix: "msg-send-attachment",
+    extension,
+  });
+  await fs.writeFile(tempPath, decoded, { mode: 0o600 });
+  return { mediaUrl: tempPath, cleanupPath: tempPath };
 }
 
 async function resolveChannel(
@@ -442,6 +541,24 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
   mergedMediaUrls.length = 0;
   mergedMediaUrls.push(...normalizedMediaUrls);
 
+  let bufferMediaCleanupPath: string | undefined;
+  if (mergedMediaUrls.length === 0) {
+    const bufferMedia = await materializeSendBufferMedia({
+      cfg,
+      channel,
+      accountId,
+      args: params,
+      dryRun,
+    });
+    if (bufferMedia.mediaUrl) {
+      mergedMediaUrls.push(bufferMedia.mediaUrl);
+      bufferMediaCleanupPath = bufferMedia.cleanupPath;
+      if (!params.media) {
+        params.media = bufferMedia.mediaUrl;
+      }
+    }
+  }
+
   message = parsed.text;
   params.message = message;
   if (!params.replyTo && parsed.replyToId) {
@@ -516,51 +633,55 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
   }
   const mirrorMediaUrls =
     mergedMediaUrls.length > 0 ? mergedMediaUrls : mediaUrl ? [mediaUrl] : undefined;
-  throwIfAborted(abortSignal);
-  const send = await executeSendAction({
-    ctx: {
-      cfg,
-      channel,
-      params,
-      agentId,
-      accountId: accountId ?? undefined,
-      gateway,
-      toolContext: input.toolContext,
-      deps: input.deps,
-      dryRun,
-      mirror:
-        outboundRoute && !dryRun
-          ? {
-              sessionKey: outboundRoute.sessionKey,
-              agentId,
-              text: message,
-              mediaUrls: mirrorMediaUrls,
-            }
-          : undefined,
-      abortSignal,
-      silent: silent ?? undefined,
-    },
-    to,
-    message,
-    mediaUrl: mediaUrl || undefined,
-    mediaUrls: mergedMediaUrls.length ? mergedMediaUrls : undefined,
-    gifPlayback,
-    bestEffort: bestEffort ?? undefined,
-    replyToId: replyToId ?? undefined,
-    threadId: resolvedThreadId ?? undefined,
-  });
+  try {
+    throwIfAborted(abortSignal);
+    const send = await executeSendAction({
+      ctx: {
+        cfg,
+        channel,
+        params,
+        agentId,
+        accountId: accountId ?? undefined,
+        gateway,
+        toolContext: input.toolContext,
+        deps: input.deps,
+        dryRun,
+        mirror:
+          outboundRoute && !dryRun
+            ? {
+                sessionKey: outboundRoute.sessionKey,
+                agentId,
+                text: message,
+                mediaUrls: mirrorMediaUrls,
+              }
+            : undefined,
+        abortSignal,
+        silent: silent ?? undefined,
+      },
+      to,
+      message,
+      mediaUrl: mediaUrl || undefined,
+      mediaUrls: mergedMediaUrls.length ? mergedMediaUrls : undefined,
+      gifPlayback,
+      bestEffort: bestEffort ?? undefined,
+      replyToId: replyToId ?? undefined,
+      threadId: resolvedThreadId ?? undefined,
+    });
 
-  return {
-    kind: "send",
-    channel,
-    action,
-    to,
-    handledBy: send.handledBy,
-    payload: send.payload,
-    toolResult: send.toolResult,
-    sendResult: send.sendResult,
-    dryRun,
-  };
+    return {
+      kind: "send",
+      channel,
+      action,
+      to,
+      handledBy: send.handledBy,
+      payload: send.payload,
+      toolResult: send.toolResult,
+      sendResult: send.sendResult,
+      dryRun,
+    };
+  } finally {
+    await unlinkIfExists(bufferMediaCleanupPath);
+  }
 }
 
 async function handlePollAction(ctx: ResolvedActionContext): Promise<MessageActionRunResult> {

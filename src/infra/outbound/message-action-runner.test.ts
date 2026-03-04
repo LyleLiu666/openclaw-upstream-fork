@@ -821,6 +821,124 @@ describe("runMessageAction media caption behavior", () => {
   });
 });
 
+describe("runMessageAction send buffer behavior", () => {
+  afterEach(() => {
+    setActivePluginRegistry(createTestRegistry([]));
+  });
+
+  it("materializes base64 buffer into outbound media for send", async () => {
+    const sendMedia = vi.fn().mockResolvedValue({
+      channel: "testchat",
+      messageId: "m1",
+      chatId: "c1",
+    });
+    setActivePluginRegistry(
+      createTestRegistry([
+        {
+          pluginId: "testchat",
+          source: "test",
+          plugin: createOutboundTestPlugin({
+            id: "testchat",
+            outbound: {
+              deliveryMode: "direct",
+              sendText: vi.fn().mockResolvedValue({
+                channel: "testchat",
+                messageId: "t1",
+                chatId: "c1",
+              }),
+              sendMedia,
+            },
+          }),
+        },
+      ]),
+    );
+
+    const cfg = {
+      channels: {
+        testchat: {
+          enabled: true,
+        },
+      },
+    } as OpenClawConfig;
+
+    const result = await runMessageAction({
+      cfg,
+      action: "send",
+      params: {
+        channel: "testchat",
+        target: "channel:abc",
+        message: "",
+        filename: "inline.png",
+        contentType: "image/png",
+        buffer: Buffer.from("hello-buffer").toString("base64"),
+      },
+      dryRun: false,
+    });
+
+    expect(result.kind).toBe("send");
+    expect(sendMedia).toHaveBeenCalledTimes(1);
+    const mediaUrl = sendMedia.mock.calls[0]?.[0]?.mediaUrl as string | undefined;
+    expect(mediaUrl).toBeTruthy();
+    expect(mediaUrl).toContain("msg-send-attachment");
+    await expect(fs.access(mediaUrl!)).rejects.toThrow();
+  });
+
+  it("supports data-uri buffer payloads for send", async () => {
+    const sendMedia = vi.fn().mockResolvedValue({
+      channel: "testchat",
+      messageId: "m2",
+      chatId: "c1",
+    });
+    setActivePluginRegistry(
+      createTestRegistry([
+        {
+          pluginId: "testchat",
+          source: "test",
+          plugin: createOutboundTestPlugin({
+            id: "testchat",
+            outbound: {
+              deliveryMode: "direct",
+              sendText: vi.fn().mockResolvedValue({
+                channel: "testchat",
+                messageId: "t2",
+                chatId: "c1",
+              }),
+              sendMedia,
+            },
+          }),
+        },
+      ]),
+    );
+
+    const cfg = {
+      channels: {
+        testchat: {
+          enabled: true,
+        },
+      },
+    } as OpenClawConfig;
+
+    const result = await runMessageAction({
+      cfg,
+      action: "send",
+      params: {
+        channel: "testchat",
+        target: "channel:abc",
+        message: "",
+        buffer: `data:image/png;base64,${Buffer.from("hello-data-uri").toString("base64")}`,
+      },
+      dryRun: false,
+    });
+
+    expect(result.kind).toBe("send");
+    expect(sendMedia).toHaveBeenCalledTimes(1);
+    const mediaUrl = sendMedia.mock.calls[0]?.[0]?.mediaUrl as string | undefined;
+    expect(mediaUrl).toBeTruthy();
+    expect(path.extname(mediaUrl ?? "")).toBe(".png");
+    await expect(fs.access(mediaUrl!)).rejects.toThrow();
+  });
+});
+
 describe("runMessageAction card-only send behavior", () => {
   const handleAction = vi.fn(async ({ params }: { params: Record<string, unknown> }) =>
     jsonResult({

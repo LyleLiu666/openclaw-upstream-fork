@@ -187,6 +187,11 @@ describe("message tool schema scoping", () => {
       const properties = getToolProperties(tool);
       const actionEnum = getActionEnum(properties);
 
+      expect(properties.media).toBeDefined();
+      expect(properties.buffer).toBeDefined();
+      expect(properties.contentType).toBeDefined();
+      expect(properties.mimeType).toBeDefined();
+
       if (expectComponents) {
         expect(properties.components).toBeDefined();
       } else {
