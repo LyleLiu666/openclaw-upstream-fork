@@ -30,8 +30,6 @@ const IMAGE_EXTENSION_NAMES = [
 ] as const;
 const IMAGE_EXTENSIONS = new Set(IMAGE_EXTENSION_NAMES.map((ext) => `.${ext}`));
 const IMAGE_EXTENSION_PATTERN = IMAGE_EXTENSION_NAMES.join("|");
-const MEDIA_ATTACHED_PATH_REGEX_SOURCE =
-  "^\\s*(.+?\\.(?:" + IMAGE_EXTENSION_PATTERN + "))\\s*(?:\\(|$|\\|)";
 const MESSAGE_IMAGE_REGEX_SOURCE =
   "\\[Image:\\s*source:\\s*([^\\]]+\\.(?:" + IMAGE_EXTENSION_PATTERN + "))\\]";
 const FILE_URL_REGEX_SOURCE = "file://[^\\s<>\"'`\\]]+\\.(?:" + IMAGE_EXTENSION_PATTERN + ")";
@@ -96,7 +94,7 @@ export function detectImageReferences(prompt: string): DetectedImageRef[] {
   const seen = new Set<string>();
 
   // Helper to add a path ref
-  const addPathRef = (raw: string) => {
+  const addPathRef = (raw: string, opts?: { allowWithoutImageExtension?: boolean }) => {
     const trimmed = raw.trim();
     const dedupeKey = normalizeRefForDedupe(trimmed);
     if (!trimmed || seen.has(dedupeKey)) {
@@ -105,7 +103,7 @@ export function detectImageReferences(prompt: string): DetectedImageRef[] {
     if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
       return;
     }
-    if (!isImageExtension(trimmed)) {
+    if (!opts?.allowWithoutImageExtension && !isImageExtension(trimmed)) {
       return;
     }
     seen.add(dedupeKey);
@@ -117,7 +115,6 @@ export function detectImageReferences(prompt: string): DetectedImageRef[] {
   // Each bracket = ONE file. The | separates path from URL, not multiple files.
   // Multi-file format uses separate brackets on separate lines.
   const mediaAttachedPattern = /\[media attached(?:\s+\d+\/\d+)?:\s*([^\]]+)\]/gi;
-  const mediaAttachedPathPattern = new RegExp(MEDIA_ATTACHED_PATH_REGEX_SOURCE, "i");
   const messageImagePattern = new RegExp(MESSAGE_IMAGE_REGEX_SOURCE, "gi");
   const fileUrlPattern = new RegExp(FILE_URL_REGEX_SOURCE, "gi");
   const pathPattern = new RegExp(PATH_REGEX_SOURCE, "gi");
@@ -130,13 +127,25 @@ export function detectImageReferences(prompt: string): DetectedImageRef[] {
       continue;
     }
 
-    // Extract path before the (mime/type) or | delimiter
-    // Format is: path (type) | url  OR  just: path (type)
-    // Path may contain spaces (e.g., "ChatGPT Image Apr 21.png")
-    // Use non-greedy .+? to stop at first image extension
-    const pathMatch = content.match(mediaAttachedPathPattern);
-    if (pathMatch?.[1]) {
-      addPathRef(pathMatch[1].trim());
+    // Format:
+    //   path (type) | url
+    //   path (type)
+    //   path
+    // Keep only the left side before "|" and detect optional trailing "(type)".
+    const sourcePart = content.split("|")[0]?.trim() ?? "";
+    if (!sourcePart) {
+      continue;
+    }
+    const mimeHintMatch = sourcePart.match(/\((image\/[^)]+)\)\s*$/i);
+    const mediaTypeHint = mimeHintMatch?.[1]?.toLowerCase();
+    const rawPath =
+      mimeHintMatch && typeof mimeHintMatch.index === "number"
+        ? sourcePart.slice(0, mimeHintMatch.index).trim()
+        : sourcePart;
+    if (rawPath) {
+      addPathRef(rawPath, {
+        allowWithoutImageExtension: Boolean(mediaTypeHint?.startsWith("image/")),
+      });
     }
   }
 

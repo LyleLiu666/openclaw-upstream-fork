@@ -154,6 +154,23 @@ what about these images?`;
     expect(refs[1]?.resolved).toContain("IMG_6431.jpeg");
   });
 
+  it("detects extensionless media-attached paths when MIME hint is image/*", () => {
+    const prompt =
+      "[media attached: /home/user/.openclaw/media/inbound/z8zor5xjotr6bbj7d1p1tg4f7o (image/png)]";
+    const refs = detectImageReferences(prompt);
+
+    expect(refs).toHaveLength(1);
+    expect(refs[0]?.resolved).toContain("z8zor5xjotr6bbj7d1p1tg4f7o");
+  });
+
+  it("ignores extensionless media-attached paths when MIME hint is non-image", () => {
+    const prompt =
+      "[media attached: /home/user/.openclaw/media/inbound/file-123 (application/pdf)]";
+    const refs = detectImageReferences(prompt);
+
+    expect(refs).toHaveLength(0);
+  });
+
   it("does not double-count path and url in same bracket", () => {
     // Single file with URL (| separates path from url, not multiple files)
     const prompt = `[media attached: /cache/IMG_6430.jpeg (image/jpeg) | /cache/IMG_6430.jpeg]`;
