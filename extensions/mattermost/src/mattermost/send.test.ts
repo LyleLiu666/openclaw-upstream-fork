@@ -97,4 +97,26 @@ describe("sendMessageMattermost", () => {
       }),
     );
   });
+
+  it("sends media-only posts when upload succeeds", async () => {
+    mockState.loadOutboundMediaFromUrl.mockResolvedValueOnce({
+      buffer: Buffer.from("media-bytes"),
+      fileName: "photo.png",
+      contentType: "image/png",
+      kind: "image",
+    });
+
+    await sendMessageMattermost("channel:town-square", "   ", {
+      mediaUrl: "https://example.com/photo.png",
+    });
+
+    expect(mockState.createMattermostPost).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        channelId: "town-square",
+        message: "",
+        fileIds: ["file-1"],
+      }),
+    );
+  });
 });

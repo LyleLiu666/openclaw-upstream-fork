@@ -40,6 +40,10 @@ import {
   type MattermostPost,
   type MattermostUser,
 } from "./client.js";
+import {
+  downloadMattermostInboundMedia,
+  resolveMattermostMediaSsrfPolicy,
+} from "./inbound-media.js";
 import { isMattermostSenderAllowed, normalizeMattermostAllowList } from "./monitor-auth.js";
 import {
   createDedupeCache,
@@ -199,6 +203,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
   }
 
   const client = createMattermostClient({ baseUrl, botToken });
+  const mediaFetchSsrfPolicy = resolveMattermostMediaSsrfPolicy(baseUrl);
   const botUser = await fetchMattermostMe(client);
   const botUserId = botUser.id;
   const botUsername = botUser.username?.trim() || undefined;
@@ -248,28 +253,20 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
     const out: MattermostMediaInfo[] = [];
     for (const fileId of ids) {
       try {
-        const fetched = await core.channel.media.fetchRemoteMedia({
-          url: `${client.apiBaseUrl}/files/${fileId}`,
-          requestInit: {
-            headers: {
-              Authorization: `Bearer ${client.token}`,
-            },
-          },
-          filePathHint: fileId,
-          maxBytes: mediaMaxBytes,
-        });
-        const saved = await core.channel.media.saveMediaBuffer(
-          fetched.buffer,
-          fetched.contentType ?? undefined,
-          "inbound",
+        const media = await downloadMattermostInboundMedia({
+          apiBaseUrl: client.apiBaseUrl,
+          token: client.token,
+          fileId,
           mediaMaxBytes,
-        );
-        const contentType = saved.contentType ?? fetched.contentType ?? undefined;
-        out.push({
-          path: saved.path,
-          contentType,
-          kind: core.media.mediaKindFromMime(contentType),
+          ssrfPolicy: mediaFetchSsrfPolicy,
+          deps: {
+            fetchRemoteMedia: core.channel.media.fetchRemoteMedia,
+            saveMediaBuffer: core.channel.media.saveMediaBuffer,
+            loadWebMedia: core.media.loadWebMedia,
+            mediaKindFromMime: core.media.mediaKindFromMime,
+          },
         });
+        out.push(media);
       } catch (err) {
         logger.debug?.(`mattermost: failed to download file ${fileId}: ${String(err)}`);
       }
