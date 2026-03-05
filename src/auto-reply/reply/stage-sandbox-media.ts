@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertSandboxPath } from "../../agents/sandbox-paths.js";
 import { ensureSandboxWorkspaceForSession } from "../../agents/sandbox.js";
+import { resolveEffectiveToolFsWorkspaceOnly } from "../../agents/tool-fs-policy.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { copyFileWithinRoot, SafeOpenError } from "../../infra/fs-safe.js";
@@ -14,6 +15,7 @@ import {
   resolveIMessageRemoteAttachmentRoots,
 } from "../../media/inbound-path-policy.js";
 import { getMediaDir, MEDIA_MAX_BYTES } from "../../media/store.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { CONFIG_DIR } from "../../utils.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
 
@@ -38,12 +40,16 @@ export async function stageSandboxMedia(params: {
     sessionKey,
     workspaceDir,
   });
+  const agentId = resolveAgentIdFromSessionKey(sessionKey);
+  const workspaceOnly = resolveEffectiveToolFsWorkspaceOnly({ cfg, agentId });
+  const stageIntoWorkspace = workspaceOnly && !sandbox;
 
   // For remote attachments without sandbox, use ~/.openclaw/media (not agent workspace for privacy)
   const remoteMediaCacheDir = ctx.MediaRemoteHost
     ? path.join(CONFIG_DIR, "media", "remote-cache", sessionKey)
     : null;
-  const effectiveWorkspaceDir = sandbox?.workspaceDir ?? remoteMediaCacheDir;
+  const effectiveWorkspaceDir =
+    sandbox?.workspaceDir ?? (stageIntoWorkspace ? workspaceDir : remoteMediaCacheDir);
   if (!effectiveWorkspaceDir) {
     return;
   }
@@ -74,7 +80,8 @@ export async function stageSandboxMedia(params: {
     if (!fileName) {
       continue;
     }
-    const relativeDest = sandbox ? path.join("media", "inbound", fileName) : fileName;
+    const relativeDest =
+      sandbox || stageIntoWorkspace ? path.join("media", "inbound", fileName) : fileName;
     const dest = path.join(effectiveWorkspaceDir, relativeDest);
 
     try {
@@ -105,8 +112,9 @@ export async function stageSandboxMedia(params: {
       continue;
     }
 
-    // For sandbox use relative path, for remote cache use absolute path
-    const stagedPath = sandbox ? path.posix.join("media", "inbound", fileName) : dest;
+    // For sandbox + workspace-only use relative path, for remote cache use absolute path
+    const stagedPath =
+      sandbox || stageIntoWorkspace ? path.posix.join("media", "inbound", fileName) : dest;
     staged.set(source, stagedPath);
   }
 

@@ -16,7 +16,13 @@ const childProcessMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../agents/sandbox.js", () => sandboxMocks);
-vi.mock("node:child_process", () => childProcessMocks);
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return {
+    ...actual,
+    spawn: childProcessMocks.spawn,
+  };
+});
 
 import { ensureSandboxWorkspaceForSession } from "../agents/sandbox.js";
 import { stageSandboxMedia } from "./reply/stage-sandbox-media.js";
@@ -118,6 +124,37 @@ describe("stageSandboxMedia", () => {
         expect(childProcessMocks.spawn).not.toHaveBeenCalled();
         expect(ctx.MediaPath).toBe("/etc/passwd");
       }
+    });
+  });
+
+  it("stages inbound media into agent workspace when tools.fs.workspaceOnly is enabled", async () => {
+    await withSandboxMediaTempHome("openclaw-triggers-", async (home) => {
+      const cfg = {
+        ...createSandboxMediaStageConfig(home),
+        tools: { fs: { workspaceOnly: true } },
+      };
+      const workspaceDir = join(home, "openclaw");
+      vi.mocked(ensureSandboxWorkspaceForSession).mockResolvedValue(null);
+
+      const mediaPath = await writeInboundMedia(home, "photo.jpg", "test");
+      const { ctx, sessionCtx } = createSandboxMediaContexts(mediaPath);
+
+      await stageSandboxMedia({
+        ctx,
+        sessionCtx,
+        cfg,
+        sessionKey: "agent:main:main",
+        workspaceDir,
+      });
+
+      const stagedPath = `media/inbound/${basename(mediaPath)}`;
+      expect(ctx.MediaPath).toBe(stagedPath);
+      expect(sessionCtx.MediaPath).toBe(stagedPath);
+      expect(ctx.MediaUrl).toBe(stagedPath);
+      expect(sessionCtx.MediaUrl).toBe(stagedPath);
+      await expect(
+        fs.stat(join(workspaceDir, "media", "inbound", basename(mediaPath))),
+      ).resolves.toBeTruthy();
     });
   });
 
