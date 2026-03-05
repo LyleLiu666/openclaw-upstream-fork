@@ -9,9 +9,12 @@ import {
   readFileWithinRoot,
   writeFileWithinRoot,
 } from "../infra/fs-safe.js";
+import { canonicalizeBase64 } from "../media/base64.js";
 import { detectMime } from "../media/mime.js";
 import { sniffMimeFromBase64 } from "../media/sniff-mime-from-base64.js";
-import type { ImageSanitizationLimits } from "./image-sanitization.js";
+import { saveMediaBuffer } from "../media/store.js";
+import { isImageContentBlockLike, isTextContentBlockLike } from "./content-blocks.js";
+import { DEFAULT_IMAGE_MAX_BYTES, type ImageSanitizationLimits } from "./image-sanitization.js";
 import { toRelativeWorkspacePath } from "./path-policy.js";
 import { wrapHostEditToolWithPostWriteRecovery } from "./pi-tools.host-edit.js";
 import {
@@ -92,17 +95,7 @@ function formatBytes(bytes: number): string {
 function getToolResultText(result: AgentToolResult<unknown>): string | undefined {
   const content = Array.isArray(result.content) ? result.content : [];
   const textBlocks = content
-    .map((block) => {
-      if (
-        block &&
-        typeof block === "object" &&
-        (block as { type?: unknown }).type === "text" &&
-        typeof (block as { text?: unknown }).text === "string"
-      ) {
-        return (block as { text: string }).text;
-      }
-      return undefined;
-    })
+    .map((block) => (isTextContentBlockLike(block) ? block.text : undefined))
     .filter((value): value is string => typeof value === "string");
   if (textBlocks.length === 0) {
     return undefined;
@@ -117,17 +110,9 @@ function withToolResultText(
   const content = Array.isArray(result.content) ? result.content : [];
   let replaced = false;
   const nextContent: ToolContentBlock[] = content.map((block) => {
-    if (
-      !replaced &&
-      block &&
-      typeof block === "object" &&
-      (block as { type?: unknown }).type === "text"
-    ) {
+    if (!replaced && isTextContentBlockLike(block)) {
       replaced = true;
-      return {
-        ...(block as TextContentBlock),
-        text,
-      };
+      return { ...block, text } satisfies TextContentBlock;
     }
     return block;
   });
@@ -296,14 +281,7 @@ async function normalizeReadImageResult(
 ): Promise<AgentToolResult<unknown>> {
   const content = Array.isArray(result.content) ? result.content : [];
 
-  const image = content.find(
-    (b): b is ImageContentBlock =>
-      !!b &&
-      typeof b === "object" &&
-      (b as { type?: unknown }).type === "image" &&
-      typeof (b as { data?: unknown }).data === "string" &&
-      typeof (b as { mimeType?: unknown }).mimeType === "string",
-  );
+  const image = content.find(isImageContentBlockLike);
   if (!image) {
     return result;
   }
@@ -328,16 +306,11 @@ async function normalizeReadImageResult(
   }
 
   const nextContent = content.map((block) => {
-    if (block && typeof block === "object" && (block as { type?: unknown }).type === "image") {
+    if (isImageContentBlockLike(block)) {
       const b = block as ImageContentBlock & { mimeType: string };
       return { ...b, mimeType: sniffed } satisfies ImageContentBlock;
     }
-    if (
-      block &&
-      typeof block === "object" &&
-      (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string"
-    ) {
+    if (isTextContentBlockLike(block)) {
       const b = block as TextContentBlock & { text: string };
       return {
         ...b,
@@ -348,6 +321,122 @@ async function normalizeReadImageResult(
   });
 
   return { ...result, content: nextContent };
+}
+
+function hasMediaDirectiveInText(text: string): boolean {
+  return /(^|\n)\s*MEDIA\s*:/i.test(text);
+}
+
+function extractImageBlock(result: AgentToolResult<unknown>): ImageContentBlock | undefined {
+  const content = Array.isArray(result.content) ? result.content : [];
+  for (const block of content) {
+    if (isImageContentBlockLike(block)) {
+      // "read" should emit at most one image per tool call (the file itself). If upstreams ever
+      // return multiple images, we intentionally materialize only the first one ("first wins")
+      // to keep outbound MEDIA attachment behavior deterministic.
+      return block;
+    }
+  }
+  return undefined;
+}
+
+function inferFileNameHint(filePath: string): string | undefined {
+  const trimmed = filePath.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  // Some tool-call paths are prefixed with "@" (e.g. sandbox/container paths). Strip it for
+  // filename inference so we can preserve the original basename in outbound media IDs.
+  const withoutAt = trimmed.startsWith("@") ? trimmed.slice(1) : trimmed;
+  if (/^file:\/\//i.test(withoutAt)) {
+    try {
+      return path.basename(fileURLToPath(withoutAt));
+    } catch {
+      return undefined;
+    }
+  }
+
+  const normalized = withoutAt.replace(/\\/g, "/");
+  const candidate = normalized.split("/").filter(Boolean).at(-1);
+  return candidate && candidate.length > 0 ? candidate : undefined;
+}
+
+async function maybeMaterializeReadImageToOutboundMedia(params: {
+  result: AgentToolResult<unknown>;
+  filePathHint: string;
+  imageSanitization?: ImageSanitizationLimits;
+}): Promise<AgentToolResult<unknown>> {
+  const image = extractImageBlock(params.result);
+  if (!image) {
+    return params.result;
+  }
+
+  const content = Array.isArray(params.result.content) ? params.result.content : [];
+  const hasMediaDirective = content.some(
+    (block) => isTextContentBlockLike(block) && hasMediaDirectiveInText(block.text),
+  );
+
+  const details = (params.result as { details?: unknown }).details;
+  const existingPath =
+    details &&
+    typeof details === "object" &&
+    typeof (details as { path?: unknown }).path === "string"
+      ? (details as { path: string }).path.trim()
+      : "";
+
+  if (hasMediaDirective || existingPath) {
+    return params.result;
+  }
+
+  const canonical = canonicalizeBase64(image.data);
+  if (!canonical) {
+    return params.result;
+  }
+
+  const buffer = Buffer.from(canonical, "base64");
+  const fileNameHint = inferFileNameHint(params.filePathHint);
+  const configuredMaxBytes = params.imageSanitization?.maxBytes;
+  const maxBytes = Math.max(
+    1,
+    Math.floor(
+      typeof configuredMaxBytes === "number" && Number.isFinite(configuredMaxBytes)
+        ? configuredMaxBytes
+        : DEFAULT_IMAGE_MAX_BYTES,
+    ),
+  );
+  const saved = await saveMediaBuffer(buffer, image.mimeType, "outbound", maxBytes, fileNameHint);
+
+  let replaced = false;
+  const nextContent: ToolContentBlock[] = content.map((block) => {
+    if (!replaced && isTextContentBlockLike(block)) {
+      replaced = true;
+      const b = block as TextContentBlock & { text: string };
+      const suffix = b.text.endsWith("\n") ? "" : "\n";
+      return {
+        ...b,
+        text: `${b.text}${suffix}MEDIA:${saved.path}`,
+      } satisfies TextContentBlock;
+    }
+    return block;
+  });
+
+  if (!replaced) {
+    nextContent.unshift({
+      type: "text",
+      text: `MEDIA:${saved.path}`,
+    } as unknown as ToolContentBlock);
+  }
+
+  const nextDetails =
+    details && typeof details === "object" ? { ...(details as Record<string, unknown>) } : {};
+  nextDetails.path = saved.path;
+
+  return {
+    ...params.result,
+    content: nextContent as unknown as AgentToolResult<unknown>["content"],
+    details: nextDetails,
+  };
 }
 
 export function wrapToolWorkspaceRootGuard(tool: AnyAgentTool, root: string): AnyAgentTool {
@@ -503,11 +592,16 @@ export function createOpenClawReadTool(
       const filePath = typeof record?.path === "string" ? String(record.path) : "<unknown>";
       const strippedDetailsResult = stripReadTruncationContentDetails(result);
       const normalizedResult = await normalizeReadImageResult(strippedDetailsResult, filePath);
-      return sanitizeToolResultImages(
+      const sanitizedResult = await sanitizeToolResultImages(
         normalizedResult,
         `read:${filePath}`,
         options?.imageSanitization,
       );
+      return await maybeMaterializeReadImageToOutboundMedia({
+        result: sanitizedResult,
+        filePathHint: filePath,
+        imageSanitization: options?.imageSanitization,
+      });
     },
   };
 }
