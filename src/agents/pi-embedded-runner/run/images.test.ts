@@ -8,6 +8,7 @@ import {
   detectAndLoadPromptImages,
   detectImageReferences,
   loadImageFromRef,
+  maybePrependImageUnavailableNotice,
   modelSupportsImages,
 } from "./images.js";
 
@@ -283,6 +284,19 @@ describe("detectAndLoadPromptImages", () => {
     expect(result.detectedRefs).toHaveLength(0);
   });
 
+  it("still detects image refs for non-vision models but never loads images", async () => {
+    const result = await detectAndLoadPromptImages({
+      prompt: "Please look at /tmp/example.png",
+      workspaceDir: "/tmp",
+      model: { input: ["text"] },
+    });
+
+    expect(result.detectedRefs).toHaveLength(1);
+    expect(result.loadedCount).toBe(0);
+    expect(result.skippedCount).toBe(1);
+    expect(result.images).toHaveLength(0);
+  });
+
   it("returns no detected refs when prompt has no image references", async () => {
     const result = await detectAndLoadPromptImages({
       prompt: "no images here",
@@ -325,5 +339,40 @@ describe("detectAndLoadPromptImages", () => {
     } finally {
       await fs.rm(stateDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("maybePrependImageUnavailableNotice", () => {
+  it("leaves prompt unchanged when no image refs exist", () => {
+    expect(
+      maybePrependImageUnavailableNotice({
+        prompt: "hello",
+        detectedRefs: [],
+        imagesCount: 0,
+      }),
+    ).toBe("hello");
+  });
+
+  it("leaves prompt unchanged when images are provided", () => {
+    expect(
+      maybePrependImageUnavailableNotice({
+        prompt: "hello",
+        detectedRefs: [{ raw: "/tmp/a.png", type: "path", resolved: "/tmp/a.png" }],
+        imagesCount: 1,
+      }),
+    ).toBe("hello");
+  });
+
+  it("prepends a guard note when images are referenced but not provided", () => {
+    const prompt = "[media attached: /tmp/a.png (image/png)]\nwhat is this?";
+    const updated = maybePrependImageUnavailableNotice({
+      prompt,
+      detectedRefs: [{ raw: "/tmp/a.png", type: "path", resolved: "/tmp/a.png" }],
+      imagesCount: 0,
+    });
+
+    expect(updated).toContain(prompt);
+    expect(updated).toMatch(/\bdo not guess\b/i);
+    expect(updated).not.toMatch(/\bimage tool\b/i);
   });
 });

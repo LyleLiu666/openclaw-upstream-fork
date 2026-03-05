@@ -115,7 +115,7 @@ import {
   shouldFlagCompactionTimeout,
 } from "./compaction-timeout.js";
 import { pruneProcessedHistoryImages } from "./history-image-prune.js";
-import { detectAndLoadPromptImages } from "./images.js";
+import { detectAndLoadPromptImages, maybePrependImageUnavailableNotice } from "./images.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
 
 type PromptBuildHookRunner = {
@@ -1427,6 +1427,12 @@ export async function runEmbeddedAttempt(
               sandbox?.enabled && sandbox?.fsBridge
                 ? { root: sandbox.workspaceDir, bridge: sandbox.fsBridge }
                 : undefined,
+          });
+
+          effectivePrompt = maybePrependImageUnavailableNotice({
+            prompt: effectivePrompt,
+            detectedRefs: imageResult.detectedRefs,
+            imagesCount: imageResult.images.length,
           });
 
           cacheTrace?.recordStage("prompt:images", {

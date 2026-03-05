@@ -307,25 +307,25 @@ export async function detectAndLoadPromptImages(params: {
   loadedCount: number;
   skippedCount: number;
 }> {
-  // If model doesn't support images, return empty results
-  if (!modelSupportsImages(params.model)) {
+  // Detect images from current prompt
+  const allRefs = detectImageReferences(params.prompt);
+
+  if (allRefs.length === 0) {
+    // Don't pass image blocks to text-only models even if the caller provided them.
     return {
-      images: [],
+      images: modelSupportsImages(params.model) ? (params.existingImages ?? []) : [],
       detectedRefs: [],
       loadedCount: 0,
       skippedCount: 0,
     };
   }
 
-  // Detect images from current prompt
-  const allRefs = detectImageReferences(params.prompt);
-
-  if (allRefs.length === 0) {
+  if (!modelSupportsImages(params.model)) {
     return {
-      images: params.existingImages ?? [],
-      detectedRefs: [],
+      images: [],
+      detectedRefs: allRefs,
       loadedCount: 0,
-      skippedCount: 0,
+      skippedCount: allRefs.length,
     };
   }
 
@@ -366,4 +366,25 @@ export async function detectAndLoadPromptImages(params: {
     loadedCount,
     skippedCount,
   };
+}
+
+const IMAGE_UNAVAILABLE_NOTICE =
+  "[OpenClaw note: Image(s) were attached/referenced but aren't available in this run. Do not guess their contents. Ask the user to describe the image(s).]";
+
+export function maybePrependImageUnavailableNotice(params: {
+  prompt: string;
+  detectedRefs: DetectedImageRef[];
+  imagesCount: number;
+}): string {
+  if (params.imagesCount > 0) {
+    return params.prompt;
+  }
+  if (!params.detectedRefs || params.detectedRefs.length === 0) {
+    return params.prompt;
+  }
+  const trimmed = params.prompt.trimStart();
+  if (trimmed.startsWith(IMAGE_UNAVAILABLE_NOTICE)) {
+    return params.prompt;
+  }
+  return `${IMAGE_UNAVAILABLE_NOTICE}\n\n${params.prompt}`;
 }
