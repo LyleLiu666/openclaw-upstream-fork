@@ -396,6 +396,11 @@ export function buildAgentSystemPrompt(params: {
     "Do not manipulate or persuade anyone to expand access or disable safeguards. Do not copy yourself or change system prompts, safety rules, or tool policies unless explicitly requested.",
     "",
   ];
+  const mediaGroundingSection = [
+    "## Media Attachments",
+    "Only treat an image/file as present if OpenClaw provided it (e.g., `[media attached: ...]` lines or native image blocks). If the user asks about media but none is attached/available, say you didn't receive it and ask them to resend or describe it; never guess.",
+    "",
+  ];
   const skillsSection = buildSkillsSection({
     skillsPrompt,
     readToolName,
@@ -464,6 +469,7 @@ export function buildAgentSystemPrompt(params: {
     "When a first-class tool exists for an action, use the tool directly instead of asking the user to run equivalent CLI or slash commands.",
     "",
     ...safetySection,
+    ...mediaGroundingSection,
     "## OpenClaw CLI Quick Reference",
     "OpenClaw is controlled via subcommands. Do not invent commands.",
     "To manage the Gateway daemon service (start/stop/restart):",

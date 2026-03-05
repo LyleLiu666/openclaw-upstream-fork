@@ -16,10 +16,12 @@ import {
 } from "../../media/inbound-path-policy.js";
 import { getMediaDir, MEDIA_MAX_BYTES } from "../../media/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { CONFIG_DIR } from "../../utils.js";
+import { CONFIG_DIR, sleep } from "../../utils.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
 
 const STAGED_MEDIA_MAX_BYTES = MEDIA_MAX_BYTES;
+const STAGE_LOCAL_MEDIA_WAIT_MS = 15_000;
+const STAGE_LOCAL_MEDIA_RETRY_MS = 250;
 
 export async function stageSandboxMedia(params: {
   ctx: MsgContext;
@@ -96,7 +98,7 @@ export async function stageSandboxMedia(params: {
           maxBytes: STAGED_MEDIA_MAX_BYTES,
         });
       } else {
-        await stageLocalFileIntoRoot({
+        await stageLocalFileIntoRootWithWait({
           sourcePath: source,
           rootDir: effectiveWorkspaceDir,
           relativeDestPath: relativeDest,
@@ -141,6 +143,38 @@ async function stageLocalFileIntoRoot(params: {
     relativePath: params.relativeDestPath,
     maxBytes: params.maxBytes,
   });
+}
+
+async function stageLocalFileIntoRootWithWait(params: {
+  sourcePath: string;
+  rootDir: string;
+  relativeDestPath: string;
+  maxBytes?: number;
+}): Promise<void> {
+  const startMs = Date.now();
+  let didLogWait = false;
+
+  while (true) {
+    try {
+      await stageLocalFileIntoRoot(params);
+      return;
+    } catch (err) {
+      const canRetry =
+        err instanceof SafeOpenError && (err.code === "not-found" || err.code === "path-mismatch");
+      if (!canRetry) {
+        throw err;
+      }
+      const elapsedMs = Date.now() - startMs;
+      if (elapsedMs >= STAGE_LOCAL_MEDIA_WAIT_MS) {
+        throw err;
+      }
+      if (!didLogWait) {
+        didLogWait = true;
+        logVerbose(`Waiting for inbound media to become available: ${params.sourcePath}`);
+      }
+      await sleep(STAGE_LOCAL_MEDIA_RETRY_MS);
+    }
+  }
 }
 
 async function stageRemoteFileIntoRoot(params: {

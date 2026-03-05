@@ -210,6 +210,19 @@ what is this?`;
     expect(refs).toHaveLength(1);
     expect(refs[0]?.resolved).toContain("ChatGPT Image Apr 21, 2025.png");
   });
+
+  it("detects media-attached remote URLs when MIME hint is image/*", () => {
+    const prompt = `[media attached: https://cdn.example.com/photo.png (image/png)]
+what is this?`;
+    const refs = detectImageReferences(prompt);
+
+    expect(refs).toHaveLength(1);
+    expect(refs[0]).toEqual({
+      raw: "https://cdn.example.com/photo.png",
+      type: "url",
+      resolved: "https://cdn.example.com/photo.png",
+    });
+  });
 });
 
 describe("modelSupportsImages", () => {
@@ -348,17 +361,19 @@ describe("maybePrependImageUnavailableNotice", () => {
       maybePrependImageUnavailableNotice({
         prompt: "hello",
         detectedRefs: [],
-        imagesCount: 0,
+        loadedCount: 0,
+        skippedCount: 0,
       }),
     ).toBe("hello");
   });
 
-  it("leaves prompt unchanged when images are provided", () => {
+  it("leaves prompt unchanged when all referenced images are loaded", () => {
     expect(
       maybePrependImageUnavailableNotice({
         prompt: "hello",
         detectedRefs: [{ raw: "/tmp/a.png", type: "path", resolved: "/tmp/a.png" }],
-        imagesCount: 1,
+        loadedCount: 1,
+        skippedCount: 0,
       }),
     ).toBe("hello");
   });
@@ -368,11 +383,31 @@ describe("maybePrependImageUnavailableNotice", () => {
     const updated = maybePrependImageUnavailableNotice({
       prompt,
       detectedRefs: [{ raw: "/tmp/a.png", type: "path", resolved: "/tmp/a.png" }],
-      imagesCount: 0,
+      loadedCount: 0,
+      skippedCount: 1,
     });
 
     expect(updated).toContain(prompt);
     expect(updated).toMatch(/\bdo not guess\b/i);
     expect(updated).not.toMatch(/\bimage tool\b/i);
+  });
+
+  it("prepends a guard note when some referenced images fail to load", () => {
+    const prompt = `[media attached: 2 files]
+[media attached 1/2: /tmp/a.png (image/png)]
+[media attached 2/2: /tmp/b.png (image/png)]
+what is this?`;
+    const updated = maybePrependImageUnavailableNotice({
+      prompt,
+      detectedRefs: [
+        { raw: "/tmp/a.png", type: "path", resolved: "/tmp/a.png" },
+        { raw: "/tmp/b.png", type: "path", resolved: "/tmp/b.png" },
+      ],
+      loadedCount: 1,
+      skippedCount: 1,
+    });
+
+    expect(updated).toContain(prompt);
+    expect(updated).toMatch(/\bdo not guess\b/i);
   });
 });

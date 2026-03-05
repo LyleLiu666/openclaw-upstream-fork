@@ -1432,7 +1432,8 @@ export async function runEmbeddedAttempt(
           effectivePrompt = maybePrependImageUnavailableNotice({
             prompt: effectivePrompt,
             detectedRefs: imageResult.detectedRefs,
-            imagesCount: imageResult.images.length,
+            loadedCount: imageResult.loadedCount,
+            skippedCount: imageResult.skippedCount,
           });
 
           cacheTrace?.recordStage("prompt:images", {

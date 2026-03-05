@@ -1,3 +1,4 @@
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -123,6 +124,46 @@ describe("stageSandboxMedia", () => {
 
         expect(childProcessMocks.spawn).not.toHaveBeenCalled();
         expect(ctx.MediaPath).toBe("/etc/passwd");
+      }
+    });
+  });
+
+  it("waits briefly for inbound media to appear before staging", async () => {
+    await withSandboxMediaTempHome("openclaw-triggers-", async (home) => {
+      const { cfg, workspaceDir, sandboxDir } = setupSandboxWorkspace(home);
+
+      const inboundDir = join(home, ".openclaw", "media", "inbound");
+      const mediaPath = join(inboundDir, "late.jpg");
+      const { ctx, sessionCtx } = createSandboxMediaContexts(mediaPath);
+
+      vi.useFakeTimers();
+      try {
+        setTimeout(() => {
+          fsSync.mkdirSync(inboundDir, { recursive: true });
+          fsSync.writeFileSync(mediaPath, "test");
+        }, 500);
+
+        const stagingPromise = stageSandboxMedia({
+          ctx,
+          sessionCtx,
+          cfg,
+          sessionKey: "agent:main:main",
+          workspaceDir,
+        });
+
+        await vi.advanceTimersByTimeAsync(2_000);
+        await stagingPromise;
+
+        const stagedPath = `media/inbound/${basename(mediaPath)}`;
+        expect(ctx.MediaPath).toBe(stagedPath);
+        expect(sessionCtx.MediaPath).toBe(stagedPath);
+        expect(ctx.MediaUrl).toBe(stagedPath);
+        expect(sessionCtx.MediaUrl).toBe(stagedPath);
+        await expect(
+          fs.stat(join(sandboxDir, "media", "inbound", basename(mediaPath))),
+        ).resolves.toBeTruthy();
+      } finally {
+        vi.useRealTimers();
       }
     });
   });

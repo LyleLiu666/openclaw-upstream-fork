@@ -43,7 +43,7 @@ export interface DetectedImageRef {
   /** The raw matched string from the prompt */
   raw: string;
   /** The type of reference */
-  type: "path";
+  type: "path" | "url";
   /** The resolved/normalized path */
   resolved: string;
 }
@@ -111,6 +111,31 @@ export function detectImageReferences(prompt: string): DetectedImageRef[] {
     refs.push({ raw: trimmed, type: "path", resolved });
   };
 
+  const addUrlRef = (raw: string, opts?: { allowWithoutImageExtension?: boolean }) => {
+    const trimmed = raw.trim();
+    const dedupeKey = normalizeRefForDedupe(trimmed);
+    if (!trimmed || seen.has(dedupeKey)) {
+      return;
+    }
+    if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return;
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return;
+    }
+    if (!opts?.allowWithoutImageExtension && !isImageExtension(parsed.pathname)) {
+      return;
+    }
+    seen.add(dedupeKey);
+    refs.push({ raw: trimmed, type: "url", resolved: parsed.toString() });
+  };
+
   // Pattern for [media attached: path (type) | url] or [media attached N/M: path (type) | url] format
   // Each bracket = ONE file. The | separates path from URL, not multiple files.
   // Multi-file format uses separate brackets on separate lines.
@@ -143,9 +168,12 @@ export function detectImageReferences(prompt: string): DetectedImageRef[] {
         ? sourcePart.slice(0, mimeHintMatch.index).trim()
         : sourcePart;
     if (rawPath) {
-      addPathRef(rawPath, {
-        allowWithoutImageExtension: Boolean(mediaTypeHint?.startsWith("image/")),
-      });
+      const allowWithoutImageExtension = Boolean(mediaTypeHint?.startsWith("image/"));
+      if (rawPath.startsWith("http://") || rawPath.startsWith("https://")) {
+        addUrlRef(rawPath, { allowWithoutImageExtension });
+      } else {
+        addPathRef(rawPath, { allowWithoutImageExtension });
+      }
     }
   }
 
@@ -210,6 +238,9 @@ export async function loadImageFromRef(
   },
 ): Promise<ImageContent | null> {
   try {
+    if (ref.type === "url") {
+      return null;
+    }
     let targetPath = ref.resolved;
 
     // Resolve paths relative to sandbox or workspace as needed
@@ -370,21 +401,29 @@ export async function detectAndLoadPromptImages(params: {
 
 const IMAGE_UNAVAILABLE_NOTICE =
   "[OpenClaw note: Image(s) were attached/referenced but aren't available in this run. Do not guess their contents. Ask the user to describe the image(s).]";
+const IMAGE_PARTIALLY_UNAVAILABLE_NOTICE =
+  "[OpenClaw note: One or more image(s) were attached/referenced but couldn't be loaded. Do not guess missing images. Ask the user to describe them.]";
 
 export function maybePrependImageUnavailableNotice(params: {
   prompt: string;
   detectedRefs: DetectedImageRef[];
-  imagesCount: number;
+  loadedCount: number;
+  skippedCount: number;
 }): string {
-  if (params.imagesCount > 0) {
-    return params.prompt;
-  }
   if (!params.detectedRefs || params.detectedRefs.length === 0) {
     return params.prompt;
   }
-  const trimmed = params.prompt.trimStart();
-  if (trimmed.startsWith(IMAGE_UNAVAILABLE_NOTICE)) {
+  if (params.skippedCount <= 0) {
     return params.prompt;
   }
-  return `${IMAGE_UNAVAILABLE_NOTICE}\n\n${params.prompt}`;
+  const notice =
+    params.loadedCount > 0 ? IMAGE_PARTIALLY_UNAVAILABLE_NOTICE : IMAGE_UNAVAILABLE_NOTICE;
+  const trimmed = params.prompt.trimStart();
+  if (
+    trimmed.startsWith(IMAGE_UNAVAILABLE_NOTICE) ||
+    trimmed.startsWith(IMAGE_PARTIALLY_UNAVAILABLE_NOTICE)
+  ) {
+    return params.prompt;
+  }
+  return `${notice}\n\n${params.prompt}`;
 }
