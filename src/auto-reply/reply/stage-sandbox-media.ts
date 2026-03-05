@@ -44,7 +44,9 @@ export async function stageSandboxMedia(params: {
   const workspaceOnly = resolveEffectiveToolFsWorkspaceOnly({ cfg, agentId });
   const stageIntoWorkspace = workspaceOnly && !sandbox;
 
-  // For remote attachments without sandbox, use ~/.openclaw/media (not agent workspace for privacy)
+  // Without sandbox, remote attachments normally stage into ~/.openclaw/media/... (not the agent
+  // workspace, for privacy). In workspace-only mode, stage into the user's workspace so the files
+  // remain accessible within the workspace boundary.
   const remoteMediaCacheDir = ctx.MediaRemoteHost
     ? path.join(CONFIG_DIR, "media", "remote-cache", sessionKey)
     : null;
@@ -61,7 +63,7 @@ export async function stageSandboxMedia(params: {
   });
 
   const usedNames = new Set<string>();
-  const staged = new Map<string, string>(); // absolute source -> relative sandbox path
+  const staged = new Map<string, string>(); // absolute source -> staged path
 
   for (const raw of rawPaths) {
     const source = resolveAbsolutePath(raw);
