@@ -119,4 +119,35 @@ describe("sendMessageMattermost", () => {
       }),
     );
   });
+
+  it("falls back to a warning message when media upload is forbidden (403)", async () => {
+    mockState.loadOutboundMediaFromUrl.mockResolvedValueOnce({
+      buffer: Buffer.from("media-bytes"),
+      fileName: "photo.png",
+      contentType: "image/png",
+      kind: "image",
+    });
+    mockState.uploadMattermostFile.mockRejectedValueOnce(
+      new Error("Mattermost API 403 Forbidden: You do not have the appropriate permissions."),
+    );
+
+    await sendMessageMattermost("channel:town-square", "   ", {
+      mediaUrl: "https://example.com/photo.png",
+    });
+
+    expect(mockState.createMattermostPost).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        channelId: "town-square",
+        message: expect.stringContaining("403"),
+        fileIds: undefined,
+      }),
+    );
+    expect(mockState.createMattermostPost).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        message: expect.not.stringContaining("https://example.com/photo.png"),
+      }),
+    );
+  });
 });

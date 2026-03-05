@@ -45,8 +45,19 @@ function normalizeMessage(text: string, mediaUrl?: string): string {
   return [trimmed, media].filter(Boolean).join("\n");
 }
 
-function isHttpUrl(value: string): boolean {
-  return /^https?:\/\//i.test(value);
+function formatMattermostMediaUploadFallback(err: Error): string {
+  const message = err.message.trim();
+  if (!message) {
+    return "⚠️ Mattermost media upload failed (empty error).";
+  }
+  if (
+    /\b403\b/.test(message) ||
+    /forbidden/i.test(message) ||
+    /appropriate permissions/i.test(message)
+  ) {
+    return `⚠️ Mattermost rejected the file upload (${message}). Enable file uploads and ensure the bot has permission to upload files.`;
+  }
+  return `⚠️ Mattermost media upload failed (${message}).`;
 }
 
 function parseMattermostTarget(raw: string): MattermostTarget {
@@ -192,10 +203,10 @@ export async function sendMessageMattermost(
       uploadError = err instanceof Error ? err : new Error(String(err));
       if (core.logging.shouldLogVerbose()) {
         logger.debug?.(
-          `mattermost send: media upload failed, falling back to URL text: ${String(err)}`,
+          `mattermost send: media upload failed, falling back to warning text: ${String(err)}`,
         );
       }
-      message = normalizeMessage(message, isHttpUrl(mediaUrl) ? mediaUrl : "");
+      message = normalizeMessage(message, formatMattermostMediaUploadFallback(uploadError));
     }
   }
 

@@ -6,6 +6,7 @@ import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { InlineCodeState } from "../markdown/code-spans.js";
 import { buildCodeSpanIndex, createInlineCodeState } from "../markdown/code-spans.js";
+import { splitMediaFromOutput } from "../media/parse.js";
 import { EmbeddedBlockChunker } from "./pi-embedded-block-chunker.js";
 import {
   isMessagingToolDuplicateNormalized,
@@ -315,7 +316,13 @@ export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionPar
     if (!useMarkdown) {
       return trimmed;
     }
-    return `\`\`\`txt\n${trimmed}\n\`\`\``;
+    const extracted = splitMediaFromOutput(trimmed);
+    const output = extracted.text.trim() || "(no output)";
+    const fenced = `\`\`\`txt\n${output}\n\`\`\``;
+    if (!extracted.mediaUrls?.length) {
+      return fenced;
+    }
+    return `${fenced}\n${extracted.mediaUrls.map((url) => `MEDIA:${url}`).join("\n")}`;
   };
   const emitToolResultMessage = (toolName: string | undefined, message: string) => {
     if (!params.onToolResult) {

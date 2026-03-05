@@ -157,4 +157,5 @@ Mattermost supports multiple accounts under `channels.mattermost.accounts`:
 
 - No replies in channels: ensure the bot is in the channel and mention it (oncall), use a trigger prefix (onchar), or set `chatmode: "onmessage"`.
 - Auth errors: check the bot token, base URL, and whether the account is enabled.
+- Missing images/attachments: Mattermost must allow file uploads and the bot must have permission to upload files in the target channel/DM. If uploads are disabled or blocked by permissions, OpenClaw will log (and may surface) `403 Forbidden` errors and the media cannot be delivered unless you send a public `https://...` URL instead.
 - Multi-account issues: env vars only apply to the `default` account.
