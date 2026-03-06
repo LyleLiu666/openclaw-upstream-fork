@@ -517,10 +517,10 @@ describe("model-selection", () => {
       expect(resolveAnthropicOpusThinking(cfg)).toBe("adaptive");
     });
 
-    it("defaults Anthropic Claude 4.6 models to adaptive", () => {
+    it("defaults Anthropic Claude 4.6 models to high", () => {
       const cfg = {} as OpenClawConfig;
 
-      expect(resolveAnthropicOpusThinking(cfg)).toBe("adaptive");
+      expect(resolveAnthropicOpusThinking(cfg)).toBe("high");
 
       expect(
         resolveThinkingDefault({
@@ -536,7 +536,25 @@ describe("model-selection", () => {
             },
           ],
         }),
-      ).toBe("adaptive");
+      ).toBe("high");
+    });
+
+    it("defaults generic reasoning-capable models to high", () => {
+      expect(
+        resolveThinkingDefault({
+          cfg: {} as OpenClawConfig,
+          provider: "anthropic",
+          model: "claude-opus-4-5",
+          catalog: [
+            {
+              provider: "anthropic",
+              id: "claude-opus-4-5",
+              name: "Claude Opus 4.5",
+              reasoning: true,
+            },
+          ],
+        }),
+      ).toBe("high");
     });
   });
 });

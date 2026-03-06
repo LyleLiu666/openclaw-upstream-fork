@@ -578,7 +578,7 @@ describe("runCronIsolatedAgentTurn", () => {
     });
   });
 
-  it("defaults thinking to low for reasoning-capable models", async () => {
+  it("defaults thinking to high for reasoning-capable models", async () => {
     await withTempHome(async (home) => {
       vi.mocked(loadModelCatalog).mockResolvedValueOnce([
         {
@@ -595,7 +595,7 @@ describe("runCronIsolatedAgentTurn", () => {
       });
 
       const callArgs = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0];
-      expect(callArgs?.thinkLevel).toBe("low");
+      expect(callArgs?.thinkLevel).toBe("high");
     });
   });
 

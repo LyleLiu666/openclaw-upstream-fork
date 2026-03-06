@@ -738,7 +738,7 @@ describe("agentCommand", () => {
     });
   });
 
-  it("defaults thinking to low for reasoning-capable models", async () => {
+  it("defaults thinking to high for reasoning-capable models", async () => {
     await expectDefaultThinkLevel({
       catalogEntry: {
         id: "claude-opus-4-5",
@@ -746,11 +746,11 @@ describe("agentCommand", () => {
         provider: "anthropic",
         reasoning: true,
       },
-      expected: "low",
+      expected: "high",
     });
   });
 
-  it("defaults thinking to adaptive for Anthropic Claude 4.6 models", async () => {
+  it("defaults thinking to high for Anthropic Claude 4.6 models", async () => {
     await expectDefaultThinkLevel({
       agentOverrides: {
         model: { primary: "anthropic/claude-opus-4-6" },
@@ -762,7 +762,7 @@ describe("agentCommand", () => {
         provider: "anthropic",
         reasoning: true,
       },
-      expected: "adaptive",
+      expected: "high",
     });
   });
 

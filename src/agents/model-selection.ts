@@ -564,13 +564,13 @@ export function resolveThinkingDefault(params: {
     modelLower.includes("anthropic/") ||
     modelLower.includes(".anthropic.");
   if (isAnthropicFamilyModel && CLAUDE_46_MODEL_RE.test(modelLower)) {
-    return "adaptive";
+    return "high";
   }
   const candidate = params.catalog?.find(
     (entry) => entry.provider === params.provider && entry.id === params.model,
   );
   if (candidate?.reasoning) {
-    return "low";
+    return "high";
   }
   return "off";
 }
