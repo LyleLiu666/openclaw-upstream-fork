@@ -29,9 +29,14 @@ import type {
   Message,
   StopReason,
   TextContent,
+  ThinkingLevel,
   ToolCall,
 } from "@mariozechner/pi-ai";
-import { createAssistantMessageEventStream, streamSimple } from "@mariozechner/pi-ai";
+import {
+  createAssistantMessageEventStream,
+  streamSimple,
+  supportsXhigh,
+} from "@mariozechner/pi-ai";
 import {
   OpenAIWebSocketManager,
   type ContentPart,
@@ -355,10 +360,51 @@ function resolveWsTransport(options: Parameters<StreamFn>[2]): WsTransport {
 }
 
 type WsOptions = Parameters<StreamFn>[2] & { openaiWsWarmup?: unknown; signal?: AbortSignal };
+type OpenAIReasoningSummary = "auto" | "concise" | "detailed";
+type WsStreamOptions = WsOptions & {
+  reasoning?: ThinkingLevel;
+  reasoningSummary?: OpenAIReasoningSummary | null;
+  topP?: number;
+  toolChoice?: unknown;
+};
 
 function resolveWsWarmup(options: Parameters<StreamFn>[2]): boolean {
   const warmup = (options as WsOptions | undefined)?.openaiWsWarmup;
   return warmup === true;
+}
+
+function clampOpenAIReasoning(reasoning?: ThinkingLevel): ThinkingLevel | undefined {
+  if (!reasoning) {
+    return undefined;
+  }
+  return reasoning === "xhigh" ? "high" : reasoning;
+}
+
+function resolveOpenAIReasoningPayload(params: {
+  model: Parameters<StreamFn>[0];
+  options?: WsStreamOptions;
+}): { effort?: ThinkingLevel; summary?: OpenAIReasoningSummary } | undefined {
+  if (!params.model.reasoning) {
+    return undefined;
+  }
+
+  const summary = params.options?.reasoningSummary;
+  const hasSummary = summary === "auto" || summary === "concise" || summary === "detailed";
+  const requestedReasoning = params.options?.reasoning;
+  const effort = requestedReasoning
+    ? supportsXhigh(params.model)
+      ? requestedReasoning
+      : clampOpenAIReasoning(requestedReasoning)
+    : undefined;
+
+  if (!effort && !hasSummary) {
+    return undefined;
+  }
+
+  return {
+    ...(effort ? { effort } : {}),
+    ...(hasSummary ? { summary } : {}),
+  };
 }
 
 async function runWarmUp(params: {
@@ -557,14 +603,7 @@ export function createOpenAIWebSocketStreamFn(
 
       // Forward generation options that the HTTP path (openai-responses provider) also uses.
       // Cast to record since SimpleStreamOptions carries openai-specific fields as unknown.
-      const streamOpts = options as
-        | (Record<string, unknown> & {
-            temperature?: number;
-            maxTokens?: number;
-            topP?: number;
-            toolChoice?: unknown;
-          })
-        | undefined;
+      const streamOpts = options as WsStreamOptions | undefined;
       const extraParams: Record<string, unknown> = {};
       if (streamOpts?.temperature !== undefined) {
         extraParams.temperature = streamOpts.temperature;
@@ -578,14 +617,8 @@ export function createOpenAIWebSocketStreamFn(
       if (streamOpts?.toolChoice !== undefined) {
         extraParams.tool_choice = streamOpts.toolChoice;
       }
-      if (streamOpts?.reasoningEffort || streamOpts?.reasoningSummary) {
-        const reasoning: { effort?: string; summary?: string } = {};
-        if (streamOpts.reasoningEffort !== undefined) {
-          reasoning.effort = streamOpts.reasoningEffort as string;
-        }
-        if (streamOpts.reasoningSummary !== undefined) {
-          reasoning.summary = streamOpts.reasoningSummary as string;
-        }
+      const reasoning = resolveOpenAIReasoningPayload({ model, options: streamOpts });
+      if (reasoning) {
         extraParams.reasoning = reasoning;
       }
 
