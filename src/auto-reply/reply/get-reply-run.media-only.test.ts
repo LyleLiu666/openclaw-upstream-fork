@@ -167,9 +167,13 @@ describe("runPreparedReply media-only handling", () => {
 
     const call = vi.mocked(runReplyAgent).mock.calls[0]?.[0];
     expect(call).toBeTruthy();
+    expect(call?.followupRun.prompt).toContain("To send an image back:");
+    expect(call?.followupRun.prompt).toContain("include `MEDIA:` lines");
     expect(call?.followupRun.prompt).toContain("[Thread history - for context]");
     expect(call?.followupRun.prompt).toContain("Earlier message in this thread");
     expect(call?.followupRun.prompt).toContain("[User sent media without caption]");
+    expect(call?.commandBody).toContain("To send an image back:");
+    expect(call?.commandBody).toContain("include `MEDIA:` lines");
   });
 
   it("keeps thread history context on follow-up turns", async () => {

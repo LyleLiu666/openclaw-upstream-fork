@@ -271,10 +271,11 @@ function createBuiltInLoginProviders(): ProviderPlugin[] {
             if (!creds) {
               return { profiles: [] };
             }
+            const email = typeof creds.email === "string" ? creds.email : undefined;
             return {
               profiles: [
                 {
-                  profileId: resolveOAuthProfileId("openai-codex", creds.email),
+                  profileId: resolveOAuthProfileId("openai-codex", email),
                   credential: {
                     type: "oauth",
                     provider: "openai-codex",

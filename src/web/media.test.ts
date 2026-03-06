@@ -333,7 +333,8 @@ describe("Discord voice message input hardening", () => {
       {
         name: "non-http URL scheme",
         candidate: "rtsp://example.com/voice.ogg",
-        expectedMessage: /Local media path is not under an allowed directory|ENOENT|no such file/i,
+        expectedMessage:
+          /Unsupported URL scheme|Local media path is not under an allowed directory|ENOENT|no such file/i,
       },
     ] as const;
 
@@ -359,6 +360,51 @@ describe("local media root guard", () => {
       localRoots: [resolvePreferredOpenClawTmpDir()],
     });
     expect(result.kind).toBe("image");
+  });
+
+  it("resolves relative local media paths against allowed roots (not process cwd)", async () => {
+    const prevCwd = process.cwd();
+    const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-media-cwd-"));
+    const allowedRoot = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-media-root-"));
+    const relFile = path.join(allowedRoot, "relative.png");
+    await fs.writeFile(relFile, tinyPngBuffer);
+
+    try {
+      process.chdir(outsideDir);
+
+      const result = await loadWebMedia("./relative.png", {
+        maxBytes: 1024 * 1024,
+        localRoots: [allowedRoot],
+      });
+      expect(result.kind).toBe("image");
+      expect(result.buffer.length).toBeGreaterThan(0);
+    } finally {
+      process.chdir(prevCwd);
+      await fs.rm(outsideDir, { recursive: true, force: true });
+      await fs.rm(allowedRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("does not treat relative paths as cwd-relative even when cwd is under an allowed root", async () => {
+    const prevCwd = process.cwd();
+    const allowedRoot = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-media-root-"));
+    const nestedDir = path.join(allowedRoot, "nested");
+    const nestedFile = path.join(nestedDir, "foo.png");
+    await fs.mkdir(nestedDir, { recursive: true });
+    await fs.writeFile(nestedFile, tinyPngBuffer);
+
+    try {
+      process.chdir(nestedDir);
+      await expect(
+        loadWebMedia("./foo.png", {
+          maxBytes: 1024 * 1024,
+          localRoots: [allowedRoot],
+        }),
+      ).rejects.toMatchObject({ code: "not-found" });
+    } finally {
+      process.chdir(prevCwd);
+      await fs.rm(allowedRoot, { recursive: true, force: true });
+    }
   });
 
   it("accepts win32 dev=0 stat mismatch for local file loads", async () => {
