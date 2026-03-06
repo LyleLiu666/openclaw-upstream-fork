@@ -18,8 +18,8 @@ For Anthropic in production, API key auth is the safer recommended path over sub
 - where tokens are **stored** (and why)
 - how to handle **multiple accounts** (profiles + per-session overrides)
 
-OpenClaw also supports **provider plugins** that ship their own OAuth or API‑key
-flows. Run them via:
+OpenClaw supports built-in OAuth flows such as **OpenAI Codex (ChatGPT OAuth)**,
+and provider plugins can also ship their own OAuth or API-key flows. Run them via:
 
 ```bash
 openclaw models auth login --provider <id>

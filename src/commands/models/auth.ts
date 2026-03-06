@@ -21,6 +21,8 @@ import { isRemoteEnvironment } from "../oauth-env.js";
 import { createVpsAwareOAuthHandlers } from "../oauth-flow.js";
 import { applyAuthProfileConfig } from "../onboard-auth.js";
 import { openUrl } from "../onboard-helpers.js";
+import { OPENAI_CODEX_DEFAULT_MODEL } from "../openai-codex-model-default.js";
+import { loginOpenAICodexOAuth } from "../openai-codex-oauth.js";
 import {
   applyDefaultModel,
   mergeConfigPatch,
@@ -240,6 +242,87 @@ type LoginOptions = {
   setDefault?: boolean;
 };
 
+function resolveOAuthProfileId(provider: string, email?: string): string {
+  const normalizedEmail =
+    typeof email === "string" && email.trim().length > 0 ? email.trim() : "default";
+  return `${provider}:${normalizedEmail}`;
+}
+
+function createBuiltInLoginProviders(): ProviderPlugin[] {
+  return [
+    {
+      id: "openai-codex",
+      label: "OpenAI Codex",
+      docsPath: "/providers/openai",
+      auth: [
+        {
+          id: "oauth",
+          label: "OAuth",
+          hint: "ChatGPT sign-in",
+          kind: "oauth",
+          run: async (ctx) => {
+            const creds = await loginOpenAICodexOAuth({
+              prompter: ctx.prompter,
+              runtime: ctx.runtime,
+              isRemote: ctx.isRemote,
+              openUrl: ctx.openUrl,
+              localBrowserMessage: "Complete sign-in in browser…",
+            });
+            if (!creds) {
+              return { profiles: [] };
+            }
+            return {
+              profiles: [
+                {
+                  profileId: resolveOAuthProfileId("openai-codex", creds.email),
+                  credential: {
+                    type: "oauth",
+                    provider: "openai-codex",
+                    ...creds,
+                  },
+                },
+              ],
+              defaultModel: OPENAI_CODEX_DEFAULT_MODEL,
+            };
+          },
+        },
+      ],
+    },
+  ];
+}
+
+function mergeLoginProviders(providerGroups: ProviderPlugin[][]): ProviderPlugin[] {
+  const seen = new Set<string>();
+  const providers: ProviderPlugin[] = [];
+  for (const group of providerGroups) {
+    for (const provider of group) {
+      const key = normalizeProviderId(provider.id);
+      if (!provider.id || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      providers.push(provider);
+    }
+  }
+  return providers;
+}
+
+function resolveLoginProviders(params: {
+  rawProvider?: string;
+  config: Awaited<ReturnType<typeof loadValidConfigOrThrow>>;
+  workspaceDir: string;
+}): ProviderPlugin[] {
+  const builtInProviders = createBuiltInLoginProviders();
+  if (resolveProviderMatch(builtInProviders, params.rawProvider)) {
+    return builtInProviders;
+  }
+  const pluginProviders = resolvePluginProviders({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+  });
+  return mergeLoginProviders([builtInProviders, pluginProviders]);
+}
+
 export function resolveRequestedLoginProviderOrThrow(
   providers: ProviderPlugin[],
   rawProvider?: string,
@@ -257,9 +340,7 @@ export function resolveRequestedLoginProviderOrThrow(
     .filter(Boolean)
     .toSorted((a, b) => a.localeCompare(b));
   const availableText = available.length > 0 ? available.join(", ") : "(none)";
-  throw new Error(
-    `Unknown provider "${requested}". Loaded providers: ${availableText}. Verify plugins via \`${formatCliCommand("openclaw plugins list --json")}\`.`,
-  );
+  throw new Error(`Unknown provider "${requested}". Loaded providers: ${availableText}.`);
 }
 
 function credentialMode(credential: AuthProfileCredential): "api_key" | "oauth" | "token" {
@@ -270,6 +351,12 @@ function credentialMode(credential: AuthProfileCredential): "api_key" | "oauth" 
     return "token";
   }
   return "oauth";
+}
+
+function hasPersistedAuthChanges(opts: LoginOptions, result: ProviderAuthResult): boolean {
+  return Boolean(
+    result.configPatch || result.profiles.length > 0 || (opts.setDefault && result.defaultModel),
+  );
 }
 
 export async function modelsAuthLoginCommand(opts: LoginOptions, runtime: RuntimeEnv) {
@@ -283,10 +370,14 @@ export async function modelsAuthLoginCommand(opts: LoginOptions, runtime: Runtim
   const workspaceDir =
     resolveAgentWorkspaceDir(config, defaultAgentId) ?? resolveDefaultAgentWorkspaceDir();
 
-  const providers = resolvePluginProviders({ config, workspaceDir });
+  const providers = resolveLoginProviders({
+    rawProvider: opts.provider,
+    config,
+    workspaceDir,
+  });
   if (providers.length === 0) {
     throw new Error(
-      `No provider plugins found. Install one via \`${formatCliCommand("openclaw plugins install")}\`.`,
+      `No auth providers found. Install one via \`${formatCliCommand("openclaw plugins install")}\`.`,
     );
   }
 
@@ -306,7 +397,7 @@ export async function modelsAuthLoginCommand(opts: LoginOptions, runtime: Runtim
       .then((id) => resolveProviderMatch(providers, String(id))));
 
   if (!selectedProvider) {
-    throw new Error("Unknown provider. Use --provider <id> to pick a provider plugin.");
+    throw new Error("Unknown provider. Use --provider <id> to pick a built-in or plugin provider.");
   }
 
   const chosenMethod =
@@ -343,6 +434,20 @@ export async function modelsAuthLoginCommand(opts: LoginOptions, runtime: Runtim
       createVpsAwareHandlers: (params) => createVpsAwareOAuthHandlers(params),
     },
   });
+
+  if (!hasPersistedAuthChanges(opts, result)) {
+    if (result.defaultModel) {
+      runtime.log(
+        opts.setDefault
+          ? `Default model set to ${result.defaultModel}`
+          : `Default model available: ${result.defaultModel} (use --set-default to apply)`,
+      );
+    }
+    if (result.notes && result.notes.length > 0) {
+      await prompter.note(result.notes.join("\n"), "Provider notes");
+    }
+    return;
+  }
 
   for (const profile of result.profiles) {
     upsertAuthProfile({

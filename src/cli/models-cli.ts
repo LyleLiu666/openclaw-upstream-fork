@@ -305,8 +305,8 @@ export function registerModelsCli(program: Command) {
 
   auth
     .command("login")
-    .description("Run a provider plugin auth flow (OAuth/API key)")
-    .option("--provider <id>", "Provider id registered by a plugin")
+    .description("Run a provider auth flow (OAuth/API key)")
+    .option("--provider <id>", "Built-in or plugin provider id")
     .option("--method <id>", "Provider auth method id")
     .option("--set-default", "Apply the provider's default model recommendation", false)
     .action(async (opts) => {

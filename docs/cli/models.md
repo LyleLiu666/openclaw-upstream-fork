@@ -70,8 +70,9 @@ openclaw models auth setup-token
 openclaw models auth paste-token
 ```
 
-`models auth login` runs a provider plugin’s auth flow (OAuth/API key). Use
-`openclaw plugins list` to see which providers are installed.
+`models auth login` runs a provider auth flow (OAuth/API key) for built-in and
+plugin-provided providers. Use `openclaw plugins list` to see which additional
+plugin providers are installed.
 
 Notes:
 
