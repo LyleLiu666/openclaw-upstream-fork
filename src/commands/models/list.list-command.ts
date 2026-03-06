@@ -55,6 +55,7 @@ export async function modelsListCommand(
     );
   }
 
+  const discoveredKeys = new Set(models.map((model) => modelKey(model.provider, model.id)));
   const modelByKey = new Map(models.map((model) => [modelKey(model.provider, model.id), model]));
 
   const { entries } = resolveConfiguredEntries(cfg);
@@ -128,6 +129,9 @@ export async function modelsListCommand(
           availableKeys,
           cfg,
           authStore,
+          allowProviderAvailabilityFallback: model
+            ? !discoveredKeys.has(modelKey(model.provider, model.id))
+            : false,
         }),
       );
     }
