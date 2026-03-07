@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { buildConfigSchema } from "./schema.js";
 import { applyDerivedTags, CONFIG_TAGS, deriveTagsForPath } from "./schema.tags.js";
 
@@ -160,6 +160,45 @@ describe("config schema", () => {
       channels: [{ ...cachedMergeInput.channels![0] }],
     });
     expect(second).toBe(first);
+  });
+
+  it("does not stringify merged plugin/channel metadata as one giant cache key", () => {
+    const stringify = JSON.stringify;
+    const stringifySpy = vi
+      .spyOn(JSON, "stringify")
+      .mockImplementation((value, replacer, space) => {
+        if (
+          value &&
+          typeof value === "object" &&
+          !Array.isArray(value) &&
+          "plugins" in value &&
+          "channels" in value
+        ) {
+          throw new RangeError("Invalid string length");
+        }
+        return stringify.call(JSON, value, replacer, space);
+      });
+
+    expect(() =>
+      buildConfigSchema({
+        plugins: [
+          {
+            id: "voice-call-large",
+            name: "Voice Call",
+            configSchema: { type: "object", properties: { provider: { type: "string" } } },
+          },
+        ],
+        channels: [
+          {
+            id: "matrix-large",
+            label: "Matrix",
+            configSchema: { type: "object", properties: { accessToken: { type: "string" } } },
+          },
+        ],
+      }),
+    ).not.toThrow();
+
+    stringifySpy.mockRestore();
   });
 
   it("derives security/auth tags for credential paths", () => {
