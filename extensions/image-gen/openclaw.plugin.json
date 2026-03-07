@@ -1,0 +1,107 @@
+{
+  "id": "image-gen",
+  "name": "Image Generation",
+  "description": "Multi-provider AI image generation tool.",
+  "skills": ["./skills"],
+  "uiHints": {
+    "provider": {
+      "label": "Provider",
+      "help": "Image generation provider: gemini, siliconflow, modelscope, or lovart."
+    },
+    "gemini.apiKey": {
+      "label": "Gemini API Key",
+      "sensitive": true,
+      "placeholder": "AIza...",
+      "help": "Google Gemini API key (or set GEMINI_API_KEY env var)"
+    },
+    "gemini.model": {
+      "label": "Gemini Model",
+      "placeholder": "gemini-2.0-flash-preview-image-generation",
+      "advanced": true
+    },
+    "siliconflow.apiKey": {
+      "label": "SiliconFlow API Key",
+      "sensitive": true,
+      "placeholder": "sk-...",
+      "help": "SiliconFlow API key (or set SILICONFLOW_API_KEY env var)"
+    },
+    "siliconflow.model": {
+      "label": "SiliconFlow Model",
+      "placeholder": "stabilityai/stable-diffusion-3-5-large",
+      "advanced": true
+    },
+    "siliconflow.baseUrl": {
+      "label": "SiliconFlow Base URL",
+      "placeholder": "https://api.siliconflow.cn/v1",
+      "advanced": true
+    },
+    "modelscope.apiKey": {
+      "label": "ModelScope API Key",
+      "sensitive": true,
+      "placeholder": "sk-...",
+      "help": "DashScope API key (or set DASHSCOPE_API_KEY env var)"
+    },
+    "modelscope.model": {
+      "label": "ModelScope Model",
+      "placeholder": "wanx-v1",
+      "advanced": true
+    },
+    "lovart.apiKey": {
+      "label": "Lovart API Key",
+      "sensitive": true,
+      "placeholder": "lv-...",
+      "help": "Lovart API key (or set LOVART_API_KEY env var)"
+    },
+    "outputDir": {
+      "label": "Output Directory",
+      "help": "Custom directory for saved images (Note: IM attachments will still securely proxy via OpenClaw tmp)",
+      "advanced": true
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "provider": {
+        "type": "string",
+        "enum": ["gemini", "siliconflow", "modelscope", "lovart"]
+      },
+      "gemini": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "apiKey": { "type": "string" },
+          "model": { "type": "string" }
+        }
+      },
+      "siliconflow": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "apiKey": { "type": "string" },
+          "model": { "type": "string" },
+          "baseUrl": { "type": "string" }
+        }
+      },
+      "modelscope": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "apiKey": { "type": "string" },
+          "model": { "type": "string" }
+        }
+      },
+      "lovart": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "apiKey": { "type": "string" }
+        }
+      },
+      "outputDir": {
+        "type": "string"
+      }
+    },
+    "required": ["provider"]
+  }
+}
