@@ -1,6 +1,7 @@
 import { readErrorName } from "../infra/errors.js";
 import {
   classifyFailoverReason,
+  isBillingErrorMessage,
   isAuthPermanentErrorMessage,
   isTimeoutErrorMessage,
   type FailoverReason,
@@ -175,6 +176,12 @@ export function resolveFailoverReasonFromError(err: unknown): FailoverReason | n
     return "rate_limit";
   }
   if (status === 400) {
+    const msg = getErrorMessage(err);
+    // Some providers surface quota exhaustion as HTTP 400, so don't mask an explicit
+    // billing signal as a generic format error.
+    if (msg && isBillingErrorMessage(msg)) {
+      return "billing";
+    }
     return "format";
   }
 

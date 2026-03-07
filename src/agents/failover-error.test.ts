@@ -7,6 +7,9 @@ import {
   resolveFailoverStatus,
 } from "./failover-error.js";
 
+const INSUFFICIENT_QUOTA_PAYLOAD =
+  '{"type":"error","error":{"type":"insufficient_quota","message":"Your account has insufficient quota balance to run this request."}}';
+
 describe("failover-error", () => {
   it("infers failover reason from HTTP status", () => {
     expect(resolveFailoverReasonFromError({ status: 402 })).toBe("billing");
@@ -28,6 +31,15 @@ describe("failover-error", () => {
         message: "invalid request format: messages.1.content.1.tool_use.id",
       }),
     ).toBe("format");
+  });
+
+  it("treats 400 insufficient_quota payloads as billing instead of format", () => {
+    expect(
+      resolveFailoverReasonFromError({
+        status: 400,
+        message: INSUFFICIENT_QUOTA_PAYLOAD,
+      }),
+    ).toBe("billing");
   });
 
   it("infers timeout from common node error codes", () => {
