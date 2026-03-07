@@ -256,3 +256,7 @@
   - changed-files:
       - any-glob-to-any-file:
           - "extensions/talk-voice/**"
+"extensions: error-scanner":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "extensions/error-scanner/**"

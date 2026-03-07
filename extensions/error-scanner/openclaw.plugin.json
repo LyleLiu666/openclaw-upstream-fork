@@ -1,0 +1,46 @@
+{
+  "id": "error-scanner",
+  "uiHints": {
+    "targetSessionKey": {
+      "label": "Target Session Key",
+      "help": "Session key to notify when errors are detected (e.g. agent:main:main)."
+    },
+    "cooldownMs": {
+      "label": "Cooldown (ms)",
+      "help": "Minimum interval between notifications to avoid spamming."
+    },
+    "maxErrorsPerWindow": {
+      "label": "Error Threshold",
+      "help": "Number of errors in window before triggering a notification."
+    },
+    "windowMs": {
+      "label": "Window Duration (ms)",
+      "help": "Sliding window for error aggregation."
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "targetSessionKey": {
+        "type": "string",
+        "default": "agent:main:main"
+      },
+      "cooldownMs": {
+        "type": "integer",
+        "minimum": 1000,
+        "default": 300000
+      },
+      "maxErrorsPerWindow": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 5
+      },
+      "windowMs": {
+        "type": "integer",
+        "minimum": 1000,
+        "default": 60000
+      }
+    }
+  }
+}
