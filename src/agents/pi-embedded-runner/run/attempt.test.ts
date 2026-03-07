@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../../config/config.js";
 import {
   isOllamaCompatProvider,
+  waitForReplyPipelineFlushBeforeCompaction,
   resolveAttemptFsWorkspaceOnly,
   resolveOllamaBaseUrlForRun,
   resolveOllamaCompatNumCtxEnabled,
@@ -122,6 +123,55 @@ describe("resolveAttemptFsWorkspaceOnly", () => {
         sessionAgentId: "main",
       }),
     ).toBe(false);
+  });
+});
+
+describe("waitForReplyPipelineFlushBeforeCompaction", () => {
+  it("awaits the reply flush callback before starting compaction wait", async () => {
+    let releaseFlush: (() => void) | undefined;
+    const onBlockReplyFlush = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseFlush = resolve;
+        }),
+    );
+    const waitForCompactionRetry = vi.fn(async () => undefined);
+    const abortableSpy = vi.fn(async (promise: Promise<void>) => await promise);
+    const abortable = <T>(promise: Promise<T>) =>
+      abortableSpy(promise as Promise<void>) as Promise<T>;
+
+    const pending = waitForReplyPipelineFlushBeforeCompaction({
+      onBlockReplyFlush,
+      waitForCompactionRetry,
+      abortable,
+    });
+
+    await Promise.resolve();
+
+    expect(onBlockReplyFlush).toHaveBeenCalledTimes(1);
+    expect(waitForCompactionRetry).not.toHaveBeenCalled();
+    expect(releaseFlush).toBeTypeOf("function");
+
+    releaseFlush?.();
+    await pending;
+
+    expect(waitForCompactionRetry).toHaveBeenCalledTimes(1);
+    expect(abortableSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for compaction immediately when no flush callback is provided", async () => {
+    const waitForCompactionRetry = vi.fn(async () => undefined);
+    const abortableSpy = vi.fn(async (promise: Promise<void>) => await promise);
+    const abortable = <T>(promise: Promise<T>) =>
+      abortableSpy(promise as Promise<void>) as Promise<T>;
+
+    await waitForReplyPipelineFlushBeforeCompaction({
+      waitForCompactionRetry,
+      abortable,
+    });
+
+    expect(waitForCompactionRetry).toHaveBeenCalledTimes(1);
+    expect(abortableSpy).toHaveBeenCalledTimes(1);
   });
 });
 

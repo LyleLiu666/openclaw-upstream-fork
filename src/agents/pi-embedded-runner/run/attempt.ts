@@ -478,6 +478,19 @@ export function resolveAttemptFsWorkspaceOnly(params: {
   });
 }
 
+export async function waitForReplyPipelineFlushBeforeCompaction(params: {
+  onBlockReplyFlush?: () => void | Promise<void>;
+  waitForCompactionRetry: () => Promise<void>;
+  abortable: <T>(promise: Promise<T>) => Promise<T>;
+}): Promise<void> {
+  // Drain buffered block replies before compaction wait so finished assistant
+  // output is delivered immediately instead of sitting behind long compaction.
+  if (params.onBlockReplyFlush) {
+    await params.onBlockReplyFlush();
+  }
+  await params.abortable(params.waitForCompactionRetry());
+}
+
 function summarizeMessagePayload(msg: AgentMessage): { textChars: number; imageBlocks: number } {
   const content = (msg as { content?: unknown }).content;
   if (typeof content === "string") {
@@ -1513,7 +1526,11 @@ export async function runEmbeddedAttempt(
         const preCompactionSessionId = activeSession.sessionId;
 
         try {
-          await abortable(waitForCompactionRetry());
+          await waitForReplyPipelineFlushBeforeCompaction({
+            onBlockReplyFlush: params.onBlockReplyFlush,
+            waitForCompactionRetry,
+            abortable,
+          });
         } catch (err) {
           if (isRunnerAbortError(err)) {
             if (!promptError) {

@@ -9,14 +9,21 @@ vi.mock("../infra/agent-events.js", () => ({
 
 function createContext(
   lastAssistant: unknown,
-  overrides?: { onAgentEvent?: (event: unknown) => void },
-): EmbeddedPiSubscribeContext {
+  overrides?: {
+    onAgentEvent?: (event: unknown) => void;
+    onBlockReplyFlush?: () => void | Promise<void>;
+  },
+): EmbeddedPiSubscribeContext & {
+  flushBlockReplyBuffer: ReturnType<typeof vi.fn>;
+} {
+  const flushBlockReplyBuffer = vi.fn();
   return {
     params: {
       runId: "run-1",
       config: {},
       sessionKey: "agent:main:main",
       onAgentEvent: overrides?.onAgentEvent,
+      onBlockReplyFlush: overrides?.onBlockReplyFlush,
     },
     state: {
       lastAssistant: lastAssistant as EmbeddedPiSubscribeContext["state"]["lastAssistant"],
@@ -31,10 +38,12 @@ function createContext(
       debug: vi.fn(),
       warn: vi.fn(),
     },
-    flushBlockReplyBuffer: vi.fn(),
+    flushBlockReplyBuffer,
     resolveCompactionRetry: vi.fn(),
     maybeResolveCompactionWait: vi.fn(),
-  } as unknown as EmbeddedPiSubscribeContext;
+  } as unknown as EmbeddedPiSubscribeContext & {
+    flushBlockReplyBuffer: ReturnType<typeof vi.fn>;
+  };
 }
 
 describe("handleAgentEnd", () => {
@@ -72,5 +81,18 @@ describe("handleAgentEnd", () => {
 
     expect(ctx.log.warn).not.toHaveBeenCalled();
     expect(ctx.log.debug).toHaveBeenCalledWith("embedded run agent end: runId=run-1 isError=false");
+  });
+
+  it("flushes the buffered block reply before triggering the delivery flush callback", () => {
+    const onBlockReplyFlush = vi.fn();
+    const ctx = createContext(undefined, { onBlockReplyFlush });
+
+    handleAgentEnd(ctx);
+
+    expect(ctx.flushBlockReplyBuffer).toHaveBeenCalledTimes(1);
+    expect(onBlockReplyFlush).toHaveBeenCalledTimes(1);
+    expect(ctx.flushBlockReplyBuffer.mock.invocationCallOrder[0]).toBeLessThan(
+      onBlockReplyFlush.mock.invocationCallOrder[0],
+    );
   });
 });
