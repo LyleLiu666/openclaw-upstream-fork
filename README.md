@@ -23,6 +23,15 @@ It answers you on the channels you already use (WhatsApp, Telegram, Slack, Disco
 
 If you want a personal, single-user assistant that feels local, fast, and always-on, this is it.
 
+## Local Project Scope (Important)
+
+This repository is the source of truth for **our local project**. We do **not** maintain upstream `openclaw/openclaw`.
+
+- Please file issues and pull requests in **this** repository.
+- Do not open issues/PRs against `openclaw/openclaw` unless explicitly requested.
+
+中文说明：本仓库是本地项目的维护仓库，我们只对本仓库负责。请在本仓库提交 Issue/PR；不要向 `openclaw/openclaw` 提交 Issue/PR（除非明确要求）。
+
 [Website](https://openclaw.ai) · [Docs](https://docs.openclaw.ai) · [Vision](VISION.md) · [DeepWiki](https://deepwiki.com/openclaw/openclaw) · [Getting Started](https://docs.openclaw.ai/start/getting-started) · [Updating](https://docs.openclaw.ai/install/updating) · [Showcase](https://docs.openclaw.ai/start/showcase) · [FAQ](https://docs.openclaw.ai/help/faq) · [Wizard](https://docs.openclaw.ai/start/wizard) · [Nix](https://github.com/openclaw/nix-openclaw) · [Docker](https://docs.openclaw.ai/install/docker) · [Discord](https://discord.gg/clawd)
 
 Preferred setup: run the onboarding wizard (`openclaw onboard`) in your terminal.
