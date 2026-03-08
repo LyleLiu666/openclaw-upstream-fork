@@ -6,10 +6,13 @@ import {
 } from "../../../agents/tools/common.js";
 import { handleTelegramAction } from "../../../agents/tools/telegram-actions.js";
 import type { TelegramActionConfig } from "../../../config/types.telegram.js";
+import { readBooleanParam } from "../../../plugin-sdk/boolean-param.js";
 import { extractToolSend } from "../../../plugin-sdk/tool-send.js";
+import { resolveTelegramPollVisibility } from "../../../poll-params.js";
 import {
   createTelegramActionGate,
   listEnabledTelegramAccounts,
+  resolveTelegramPollActionGateState,
 } from "../../../telegram/accounts.js";
 import { isTelegramInlineButtonsEnabled } from "../../../telegram/inline-buttons.js";
 import type { ChannelMessageActionAdapter, ChannelMessageActionName } from "../types.js";
@@ -27,8 +30,8 @@ function readTelegramSendParams(params: Record<string, unknown>) {
   const replyTo = readStringParam(params, "replyTo");
   const threadId = readStringParam(params, "threadId");
   const buttons = params.buttons;
-  const asVoice = typeof params.asVoice === "boolean" ? params.asVoice : undefined;
-  const silent = typeof params.silent === "boolean" ? params.silent : undefined;
+  const asVoice = readBooleanParam(params, "asVoice");
+  const silent = readBooleanParam(params, "silent");
   const quoteText = readStringParam(params, "quoteText");
   return {
     to,
@@ -87,6 +90,18 @@ export const telegramMessageActions: ChannelMessageActionAdapter = {
     if (isEnabled("editMessage")) {
       actions.add("edit");
     }
+    const hasPollAction = accounts.some(
+      (account) =>
+        resolveTelegramPollActionGateState(
+          createTelegramActionGate({
+            cfg,
+            accountId: account.accountId,
+          }),
+        ).enabled,
+    );
+    if (hasPollAction) {
+      actions.add("poll");
+    }
     if (isEnabled("sticker", false)) {
       actions.add("sticker");
       actions.add("sticker-search");
@@ -125,7 +140,7 @@ export const telegramMessageActions: ChannelMessageActionAdapter = {
     if (action === "react") {
       const messageId = resolveReactionMessageId({ args: params, toolContext });
       const emoji = readStringParam(params, "emoji", { allowEmpty: true });
-      const remove = typeof params.remove === "boolean" ? params.remove : undefined;
+      const remove = readBooleanParam(params, "remove");
       return await handleTelegramAction(
         {
           action: "react",
@@ -133,6 +148,53 @@ export const telegramMessageActions: ChannelMessageActionAdapter = {
           messageId,
           emoji,
           remove,
+          accountId: accountId ?? undefined,
+        },
+        cfg,
+        { mediaLocalRoots },
+      );
+    }
+
+    if (action === "poll") {
+      const to = readStringParam(params, "to", { required: true });
+      const question =
+        readStringParam(params, "question") ??
+        readStringParam(params, "pollQuestion", { required: true });
+      const answers =
+        readStringArrayParam(params, "answers") ??
+        readStringArrayParam(params, "pollOption", { required: true });
+      const allowMultiselect = readBooleanParam(params, "pollMulti");
+      const durationHours = readNumberParam(params, "pollDurationHours", {
+        integer: true,
+        strict: true,
+      });
+      const durationSeconds = readNumberParam(params, "pollDurationSeconds", {
+        integer: true,
+        strict: true,
+      });
+      const replyToMessageId =
+        readNumberParam(params, "replyToMessageId", { integer: true }) ??
+        readNumberParam(params, "replyTo", { integer: true });
+      const messageThreadId =
+        readNumberParam(params, "messageThreadId", { integer: true }) ??
+        readNumberParam(params, "threadId", { integer: true });
+      const isAnonymous = resolveTelegramPollVisibility({
+        pollAnonymous: readBooleanParam(params, "pollAnonymous"),
+        pollPublic: readBooleanParam(params, "pollPublic"),
+      });
+      return await handleTelegramAction(
+        {
+          action: "poll",
+          to,
+          question,
+          answers,
+          allowMultiselect: allowMultiselect ?? undefined,
+          durationHours: durationHours ?? undefined,
+          durationSeconds: durationSeconds ?? undefined,
+          replyToMessageId: replyToMessageId ?? undefined,
+          messageThreadId: messageThreadId ?? undefined,
+          isAnonymous,
+          silent: readBooleanParam(params, "silent"),
           accountId: accountId ?? undefined,
         },
         cfg,

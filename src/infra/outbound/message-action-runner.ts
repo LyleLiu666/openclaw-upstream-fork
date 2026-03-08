@@ -20,6 +20,8 @@ import { extensionForMime } from "../../media/mime.js";
 import { MEDIA_MAX_BYTES } from "../../media/store.js";
 import { unlinkIfExists } from "../../media/temp-files.js";
 import { buildRandomTempFilePath } from "../../plugin-sdk/temp-path.js";
+import { hasPollCreationParams, resolveTelegramPollVisibility } from "../../poll-params.js";
+import { resolvePollMaxSelections } from "../../polls.js";
 import { buildChannelAccountBindings } from "../../routing/bindings.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { type GatewayClientMode, type GatewayClientName } from "../../utils/message-channel.js";
@@ -697,20 +699,20 @@ async function handlePollAction(ctx: ResolvedActionContext): Promise<MessageActi
     throw new Error("pollOption requires at least two values");
   }
   const silent = readBooleanParam(params, "silent");
-  const allowMultiselect = readBooleanParam(params, "pollMulti") ?? false;
-  const pollAnonymous = readBooleanParam(params, "pollAnonymous");
-  const pollPublic = readBooleanParam(params, "pollPublic");
-  if (pollAnonymous && pollPublic) {
-    throw new Error("pollAnonymous and pollPublic are mutually exclusive");
-  }
-  const isAnonymous = pollAnonymous ? true : pollPublic ? false : undefined;
+  const allowMultiselect = readBooleanParam(params, "pollMulti");
+  const isAnonymous = resolveTelegramPollVisibility({
+    pollAnonymous: readBooleanParam(params, "pollAnonymous"),
+    pollPublic: readBooleanParam(params, "pollPublic"),
+  });
   const durationHours = readNumberParam(params, "pollDurationHours", {
     integer: true,
+    strict: true,
   });
   const durationSeconds = readNumberParam(params, "pollDurationSeconds", {
     integer: true,
+    strict: true,
   });
-  const maxSelections = allowMultiselect ? Math.max(2, options.length) : 1;
+  const maxSelections = resolvePollMaxSelections(options.length, allowMultiselect);
 
   if (durationSeconds !== undefined && channel !== "telegram") {
     throw new Error("pollDurationSeconds is only supported for Telegram polls");
@@ -836,6 +838,10 @@ export async function runMessageAction(
     args: params,
     toolContext: input.toolContext,
   });
+
+  if (action === "send" && hasPollCreationParams(params)) {
+    throw new Error('Poll fields require action "poll"; use action "poll" instead of "send".');
+  }
 
   const channel = await resolveChannel(cfg, params, input.toolContext);
   let accountId = readStringParam(params, "accountId") ?? input.defaultAccountId;

@@ -544,6 +544,66 @@ describe("telegramMessageActions", () => {
     }
   });
 
+  it("lists poll only when the same account enables sendMessage and poll", () => {
+    const cases = [
+      {
+        name: "default config",
+        cfg: telegramCfg(),
+        expectPoll: true,
+      },
+      {
+        name: "top-level poll disabled",
+        cfg: {
+          channels: {
+            telegram: {
+              botToken: "tok",
+              actions: { poll: false },
+            },
+          },
+        } as OpenClawConfig,
+        expectPoll: false,
+      },
+      {
+        name: "split gates across accounts",
+        cfg: {
+          channels: {
+            telegram: {
+              actions: { sendMessage: false, poll: false },
+              accounts: {
+                sender: { botToken: "tok-1", actions: { sendMessage: true } },
+                poller: { botToken: "tok-2", actions: { poll: true } },
+              },
+            },
+          },
+        } as OpenClawConfig,
+        expectPoll: false,
+      },
+      {
+        name: "single account enables both gates",
+        cfg: {
+          channels: {
+            telegram: {
+              actions: { sendMessage: false, poll: false },
+              accounts: {
+                combo: { botToken: "tok-3", actions: { sendMessage: true, poll: true } },
+              },
+            },
+          },
+        } as OpenClawConfig,
+        expectPoll: true,
+      },
+    ] as const;
+
+    for (const testCase of cases) {
+      const actions = telegramMessageActions.listActions?.({ cfg: testCase.cfg }) ?? [];
+      if (testCase.expectPoll) {
+        expect(actions, testCase.name).toContain("poll");
+      } else {
+        expect(actions, testCase.name).not.toContain("poll");
+      }
+    }
+  });
+
   it("maps action params into telegram actions", async () => {
     const cases = [
       {
@@ -608,6 +668,35 @@ describe("telegramMessageActions", () => {
           name: "Build Updates",
           iconColor: undefined,
           iconCustomEmojiId: undefined,
+          accountId: undefined,
+        },
+      },
+      {
+        name: "poll maps to poll",
+        action: "poll" as const,
+        params: {
+          to: "123",
+          pollQuestion: "Ship it?",
+          pollOption: ["Yes", "No"],
+          pollMulti: true,
+          pollDurationSeconds: "60",
+          pollPublic: true,
+          silent: true,
+          replyTo: "41",
+          threadId: "9",
+        },
+        expectedPayload: {
+          action: "poll",
+          to: "123",
+          question: "Ship it?",
+          answers: ["Yes", "No"],
+          allowMultiselect: true,
+          durationHours: undefined,
+          durationSeconds: 60,
+          replyToMessageId: 41,
+          messageThreadId: 9,
+          isAnonymous: false,
+          silent: true,
           accountId: undefined,
         },
       },

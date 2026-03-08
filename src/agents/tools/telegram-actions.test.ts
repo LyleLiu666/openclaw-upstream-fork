@@ -12,6 +12,11 @@ const sendStickerTelegram = vi.fn(async () => ({
   messageId: "456",
   chatId: "123",
 }));
+const sendPollTelegram = vi.fn(async () => ({
+  messageId: "987",
+  chatId: "123",
+  pollId: "poll-1",
+}));
 const deleteMessageTelegram = vi.fn(async () => ({ ok: true }));
 let envSnapshot: ReturnType<typeof captureEnv>;
 
@@ -22,6 +27,7 @@ vi.mock("../../telegram/send.js", () => ({
     sendMessageTelegram(...args),
   sendStickerTelegram: (...args: Parameters<typeof sendStickerTelegram>) =>
     sendStickerTelegram(...args),
+  sendPollTelegram: (...args: Parameters<typeof sendPollTelegram>) => sendPollTelegram(...args),
   deleteMessageTelegram: (...args: Parameters<typeof deleteMessageTelegram>) =>
     deleteMessageTelegram(...args),
 }));
@@ -82,6 +88,7 @@ describe("handleTelegramAction", () => {
     reactMessageTelegram.mockClear();
     sendMessageTelegram.mockClear();
     sendStickerTelegram.mockClear();
+    sendPollTelegram.mockClear();
     deleteMessageTelegram.mockClear();
     process.env.TELEGRAM_BOT_TOKEN = "tok";
   });
@@ -306,6 +313,66 @@ describe("handleTelegramAction", () => {
       "Hello with local media",
       expect.objectContaining({ mediaLocalRoots: ["/tmp/agent-root"] }),
     );
+  });
+
+  it("sends polls when both sendMessage and poll actions are enabled", async () => {
+    const result = await handleTelegramAction(
+      {
+        action: "poll",
+        to: "@testchannel",
+        question: "Ship it?",
+        answers: ["Yes", "No"],
+        allowMultiselect: true,
+        durationSeconds: "60",
+        pollPublic: true,
+        replyTo: "41",
+        threadId: "9",
+        silent: true,
+      },
+      telegramConfig(),
+    );
+
+    expect(sendPollTelegram).toHaveBeenCalledWith(
+      "@testchannel",
+      {
+        question: "Ship it?",
+        options: ["Yes", "No"],
+        maxSelections: 2,
+        durationHours: undefined,
+        durationSeconds: 60,
+      },
+      expect.objectContaining({
+        token: "tok",
+        replyToMessageId: 41,
+        messageThreadId: 9,
+        isAnonymous: false,
+        silent: true,
+      }),
+    );
+    expect(result.content).toContainEqual({
+      type: "text",
+      text: expect.stringContaining('"pollId": "poll-1"'),
+    });
+  });
+
+  it.each([
+    { actions: { poll: false }, label: "poll" },
+    { actions: { sendMessage: false, poll: true }, label: "sendMessage" },
+  ])("rejects polls when $label gate is disabled", async ({ actions }) => {
+    await expect(
+      handleTelegramAction(
+        {
+          action: "poll",
+          to: "@testchannel",
+          question: "Ship it?",
+          answers: ["Yes", "No"],
+        },
+        telegramConfig({ actions }),
+      ),
+    ).rejects.toThrow(
+      /channels\.telegram\.actions\.sendMessage and channels\.telegram\.actions\.poll/i,
+    );
+    expect(sendPollTelegram).not.toHaveBeenCalled();
   });
 
   it.each([
