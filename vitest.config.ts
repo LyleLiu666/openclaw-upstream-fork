@@ -18,8 +18,16 @@ export default defineConfig({
         replacement: path.join(repoRoot, "src", "plugin-sdk", "account-id.ts"),
       },
       {
+        find: "openclaw/plugin-sdk/compat",
+        replacement: path.join(repoRoot, "src", "plugin-sdk", "compat.ts"),
+      },
+      {
         find: "openclaw/plugin-sdk/keyed-async-queue",
         replacement: path.join(repoRoot, "src", "plugin-sdk", "keyed-async-queue.ts"),
+      },
+      {
+        find: "openclaw/plugin-sdk/mattermost",
+        replacement: path.join(repoRoot, "src", "plugin-sdk", "mattermost.ts"),
       },
       {
         find: "openclaw/plugin-sdk",

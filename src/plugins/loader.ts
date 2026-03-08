@@ -442,6 +442,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
         ? {
             alias: {
               ...(pluginSdkAlias ? { "openclaw/plugin-sdk": pluginSdkAlias } : {}),
+              ...(pluginSdkAlias ? { "openclaw/plugin-sdk/compat": pluginSdkAlias } : {}),
               ...(pluginSdkAccountIdAlias
                 ? { "openclaw/plugin-sdk/account-id": pluginSdkAccountIdAlias }
                 : {}),
