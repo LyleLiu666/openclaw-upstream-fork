@@ -12,7 +12,13 @@
       "label": "Gemini API Key",
       "sensitive": true,
       "placeholder": "AIza...",
-      "help": "Google Gemini API key (or set GEMINI_API_KEY env var)"
+      "help": "Google Gemini API key(s). Supports multiple keys separated by commas/newlines for round-robin + failover (or set GEMINI_API_KEY env var)."
+    },
+    "gemini.apiKeys": {
+      "label": "Gemini API Keys",
+      "sensitive": true,
+      "advanced": true,
+      "help": "Alternative to gemini.apiKey: JSON array of API keys for round-robin + failover."
     },
     "gemini.model": {
       "label": "Gemini Model",
@@ -23,7 +29,13 @@
       "label": "SiliconFlow API Key",
       "sensitive": true,
       "placeholder": "sk-...",
-      "help": "SiliconFlow API key (or set SILICONFLOW_API_KEY env var)"
+      "help": "SiliconFlow API key(s). Supports multiple keys separated by commas/newlines for round-robin + failover (or set SILICONFLOW_API_KEY env var)."
+    },
+    "siliconflow.apiKeys": {
+      "label": "SiliconFlow API Keys",
+      "sensitive": true,
+      "advanced": true,
+      "help": "Alternative to siliconflow.apiKey: JSON array of API keys for round-robin + failover."
     },
     "siliconflow.model": {
       "label": "SiliconFlow Model",
@@ -39,7 +51,13 @@
       "label": "ModelScope API Key",
       "sensitive": true,
       "placeholder": "sk-...",
-      "help": "DashScope API key (or set DASHSCOPE_API_KEY env var)"
+      "help": "DashScope API key(s). Supports multiple keys separated by commas/newlines for round-robin + failover (or set DASHSCOPE_API_KEY env var)."
+    },
+    "modelscope.apiKeys": {
+      "label": "ModelScope API Keys",
+      "sensitive": true,
+      "advanced": true,
+      "help": "Alternative to modelscope.apiKey: JSON array of API keys for round-robin + failover."
     },
     "modelscope.model": {
       "label": "ModelScope Model",
@@ -50,7 +68,13 @@
       "label": "Lovart API Key",
       "sensitive": true,
       "placeholder": "lv-...",
-      "help": "Lovart API key (or set LOVART_API_KEY env var)"
+      "help": "Lovart API key(s). Supports multiple keys separated by commas/newlines for round-robin + failover (or set LOVART_API_KEY env var)."
+    },
+    "lovart.apiKeys": {
+      "label": "Lovart API Keys",
+      "sensitive": true,
+      "advanced": true,
+      "help": "Alternative to lovart.apiKey: JSON array of API keys for round-robin + failover."
     },
     "outputDir": {
       "label": "Output Directory",
@@ -71,6 +95,7 @@
         "additionalProperties": false,
         "properties": {
           "apiKey": { "type": "string" },
+          "apiKeys": { "type": "array", "items": { "type": "string" } },
           "model": { "type": "string" }
         }
       },
@@ -79,6 +104,7 @@
         "additionalProperties": false,
         "properties": {
           "apiKey": { "type": "string" },
+          "apiKeys": { "type": "array", "items": { "type": "string" } },
           "model": { "type": "string" },
           "baseUrl": { "type": "string" }
         }
@@ -88,6 +114,7 @@
         "additionalProperties": false,
         "properties": {
           "apiKey": { "type": "string" },
+          "apiKeys": { "type": "array", "items": { "type": "string" } },
           "model": { "type": "string" }
         }
       },
@@ -95,7 +122,8 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "apiKey": { "type": "string" }
+          "apiKey": { "type": "string" },
+          "apiKeys": { "type": "array", "items": { "type": "string" } }
         }
       },
       "outputDir": {

@@ -9,23 +9,23 @@ const PROVIDER_NAMES = ["gemini", "siliconflow", "modelscope", "lovart"] as cons
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
 
 export interface GeminiConfig {
-  apiKey: string;
+  apiKeys: string[];
   model?: string;
 }
 
 export interface SiliconFlowConfig {
-  apiKey: string;
+  apiKeys: string[];
   model?: string;
   baseUrl?: string;
 }
 
 export interface ModelScopeConfig {
-  apiKey: string;
+  apiKeys: string[];
   model?: string;
 }
 
 export interface LovartConfig {
-  apiKey: string;
+  apiKeys: string[];
 }
 
 export interface ResolvedImageGenConfig {
@@ -63,22 +63,18 @@ const DEFAULT_MODELSCOPE_MODEL = "wanx-v1";
 function resolveApiKey(
   providerName: ProviderName,
   providerSection: Record<string, unknown> | undefined,
-): string {
-  const fromConfig =
-    providerSection && typeof providerSection.apiKey === "string"
-      ? providerSection.apiKey.trim()
-      : "";
-
-  if (fromConfig) return fromConfig;
+): string[] {
+  const fromConfig = collectKeysFromProviderSection(providerSection);
+  if (fromConfig.length > 0) return fromConfig;
 
   const envVar = ENV_KEY_MAP[providerName];
-  const fromEnv = process.env[envVar]?.trim() ?? "";
-
-  if (fromEnv) return fromEnv;
+  const fromEnv = parseKeyList(process.env[envVar]);
+  if (fromEnv.length > 0) return fromEnv;
 
   throw new Error(
     `Missing API key for provider "${providerName}". ` +
-      `Set it in plugin config (${providerName}.apiKey) or via env var ${envVar}.`,
+      `Set it in plugin config (${providerName}.apiKey (comma/newline-separated) or ${providerName}.apiKeys[]) ` +
+      `or via env var ${envVar} (comma/newline-separated).`,
   );
 }
 
@@ -122,21 +118,51 @@ export function resolveImageGenConfig(
   return {
     provider: providerName,
     gemini: {
-      apiKey: providerName === "gemini" ? activeKey : ((geminiRaw?.apiKey as string) ?? ""),
+      apiKeys: providerName === "gemini" ? activeKey : collectKeysFromProviderSection(geminiRaw),
       model: (geminiRaw?.model as string) ?? DEFAULT_GEMINI_MODEL,
     },
     siliconflow: {
-      apiKey:
-        providerName === "siliconflow" ? activeKey : ((siliconflowRaw?.apiKey as string) ?? ""),
+      apiKeys:
+        providerName === "siliconflow" ? activeKey : collectKeysFromProviderSection(siliconflowRaw),
       model: (siliconflowRaw?.model as string) ?? DEFAULT_SILICONFLOW_MODEL,
       baseUrl: (siliconflowRaw?.baseUrl as string) ?? DEFAULT_SILICONFLOW_BASE_URL,
     },
     modelscope: {
-      apiKey: providerName === "modelscope" ? activeKey : ((modelscopeRaw?.apiKey as string) ?? ""),
+      apiKeys:
+        providerName === "modelscope" ? activeKey : collectKeysFromProviderSection(modelscopeRaw),
       model: (modelscopeRaw?.model as string) ?? DEFAULT_MODELSCOPE_MODEL,
     },
     lovart: {
-      apiKey: providerName === "lovart" ? activeKey : ((lovartRaw?.apiKey as string) ?? ""),
+      apiKeys: providerName === "lovart" ? activeKey : collectKeysFromProviderSection(lovartRaw),
     },
   };
+}
+
+function parseKeyList(value: unknown): string[] {
+  if (typeof value === "string") {
+    return value
+      .split(/[,\n\r;]+/g)
+      .map((k) => k.trim())
+      .filter(Boolean);
+  }
+  if (Array.isArray(value)) {
+    return value
+      .flatMap((v) => parseKeyList(v))
+      .map((k) => k.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function collectKeysFromProviderSection(section: Record<string, unknown> | undefined): string[] {
+  if (!section) return [];
+  const keys = [...parseKeyList(section.apiKey), ...parseKeyList(section.apiKeys)];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const key of keys) {
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+  }
+  return out;
 }

@@ -5,7 +5,10 @@
  * Ported from skills/nano-banana-pro/scripts/generate_image.py.
  */
 
+import { getSharedApiKeyPool, type ApiKeyPool } from "../api-keys.js";
 import type { GeminiConfig } from "../config.js";
+import { ImageGenHttpError } from "../errors.js";
+import { parseRetryAfterMs, readResponseText } from "../http.js";
 import { generateOutputPath, saveBase64Image } from "../utils.js";
 import type { GenerateImageInput, GenerateImageResult, ImageGenProvider } from "./base.js";
 
@@ -14,67 +17,71 @@ const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export class GeminiProvider implements ImageGenProvider {
   readonly name = "gemini";
-  private readonly apiKey: string;
+  private readonly apiKeys: ApiKeyPool;
   private readonly model: string;
 
   constructor(config: GeminiConfig) {
-    this.apiKey = config.apiKey;
+    this.apiKeys = getSharedApiKeyPool(this.name, config.apiKeys);
     this.model = config.model ?? DEFAULT_MODEL;
   }
 
   async generate(input: GenerateImageInput): Promise<GenerateImageResult> {
-    const url = `${API_BASE}/${this.model}:generateContent?key=${this.apiKey}`;
+    return this.apiKeys.run(async (apiKey) => {
+      const url = `${API_BASE}/${this.model}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-    const body = {
-      contents: [{ parts: [{ text: input.prompt }] }],
-      generationConfig: {
-        responseModalities: ["IMAGE"],
-        ...(input.width && input.height
-          ? { imageConfig: { imageSize: this.resolveResolution(input.width, input.height) } }
-          : {}),
-      },
-    };
+      const body = {
+        contents: [{ parts: [{ text: input.prompt }] }],
+        generationConfig: {
+          responseModalities: ["IMAGE"],
+          ...(input.width && input.height
+            ? { imageConfig: { imageSize: this.resolveResolution(input.width, input.height) } }
+            : {}),
+        },
+      };
 
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: input.signal,
-    });
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: input.signal,
+      });
 
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      throw new Error(`Gemini API error ${res.status}: ${text}`);
-    }
-
-    const json = (await res.json()) as GeminiResponse;
-
-    const images: GenerateImageResult["images"] = [];
-
-    const parts = json.candidates?.[0]?.content?.parts ?? [];
-    const useIndex = parts.length > 1 || (input.count && input.count > 1);
-    let counter = 0;
-
-    for (const part of parts) {
-      if (part.inlineData?.data) {
-        const mimeType = part.inlineData.mimeType ?? "image/png";
-        const ext = mimeType.includes("jpeg") ? ".jpg" : ".png";
-        const filePath = generateOutputPath(
-          input.outputDir,
-          input.filename,
-          ext,
-          useIndex ? ++counter : undefined,
-        );
-        await saveBase64Image(part.inlineData.data, filePath);
-        images.push({ filePath, mimeType });
+      if (!res.ok) {
+        const text = await readResponseText(res);
+        throw new ImageGenHttpError(this.name, res.status, text, {
+          retryAfterMs: parseRetryAfterMs(res),
+        });
       }
-    }
 
-    if (images.length === 0) {
-      throw new Error("Gemini returned no image data in response.");
-    }
+      const json = (await res.json()) as GeminiResponse;
 
-    return { images, model: this.model };
+      const images: GenerateImageResult["images"] = [];
+
+      const parts = json.candidates?.[0]?.content?.parts ?? [];
+      const useIndex = parts.length > 1 || (input.count && input.count > 1);
+      let counter = 0;
+
+      for (const part of parts) {
+        if (part.inlineData?.data) {
+          const mimeType = part.inlineData.mimeType ?? "image/png";
+          const ext = mimeType.includes("jpeg") ? ".jpg" : ".png";
+          const filePath = generateOutputPath(
+            input.outputDir,
+            input.filename,
+            ext,
+            useIndex ? ++counter : undefined,
+          );
+          await saveBase64Image(part.inlineData.data, filePath);
+          images.push({ filePath, mimeType });
+        }
+      }
+
+      if (images.length === 0) {
+        throw new Error("Gemini returned no image data in response.");
+      }
+
+      return { images, model: this.model };
+    });
   }
 
   /**

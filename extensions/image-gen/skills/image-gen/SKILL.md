@@ -30,3 +30,4 @@ Call the tool with a prompt describing the image you want:
 - The tool returns saved file path(s) — do NOT read the image file back
 - Report the path to the user so they can view it
 - Provider and credentials are auto-configured — just call the tool
+- API keys support round-robin + failover via comma/newline-separated `*.apiKey` values or `*.apiKeys` arrays

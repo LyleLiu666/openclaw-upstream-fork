@@ -7,7 +7,10 @@
  *   3. Download result images
  */
 
+import { getSharedApiKeyPool, type ApiKeyPool } from "../api-keys.js";
 import type { ModelScopeConfig } from "../config.js";
+import { ImageGenHttpError } from "../errors.js";
+import { parseRetryAfterMs, readResponseText } from "../http.js";
 import { downloadImage, generateOutputPath } from "../utils.js";
 import type { GenerateImageInput, GenerateImageResult, ImageGenProvider } from "./base.js";
 
@@ -19,20 +22,23 @@ const MAX_POLL_ATTEMPTS = 60; // 3 minutes max
 
 export class ModelScopeProvider implements ImageGenProvider {
   readonly name = "modelscope";
-  private readonly apiKey: string;
+  private readonly apiKeys: ApiKeyPool;
   private readonly model: string;
 
   constructor(config: ModelScopeConfig) {
-    this.apiKey = config.apiKey;
+    this.apiKeys = getSharedApiKeyPool(this.name, config.apiKeys);
     this.model = config.model ?? DEFAULT_MODEL;
   }
 
   async generate(input: GenerateImageInput): Promise<GenerateImageResult> {
-    // Step 1: Submit task
-    const taskId = await this.submitTask(input);
+    // Step 1: Submit task (rotates keys on key-related errors)
+    const { apiKey, taskId } = await this.apiKeys.run(async (apiKey) => ({
+      apiKey,
+      taskId: await this.submitTask(apiKey, input),
+    }));
 
-    // Step 2: Poll until done
-    const imageUrls = await this.pollTask(taskId, input.signal);
+    // Step 2: Poll until done (never resubmits a task)
+    const imageUrls = await this.pollTask(apiKey, taskId, input.signal);
 
     // Step 3: Download images
     const images: GenerateImageResult["images"] = [];
@@ -57,7 +63,7 @@ export class ModelScopeProvider implements ImageGenProvider {
     return { images, model: this.model };
   }
 
-  private async submitTask(input: GenerateImageInput): Promise<string> {
+  private async submitTask(apiKey: string, input: GenerateImageInput): Promise<string> {
     const body = {
       model: this.model,
       input: {
@@ -75,7 +81,7 @@ export class ModelScopeProvider implements ImageGenProvider {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${this.apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
         "X-DashScope-Async": "enable",
       },
       body: JSON.stringify(body),
@@ -83,8 +89,10 @@ export class ModelScopeProvider implements ImageGenProvider {
     });
 
     if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      throw new Error(`ModelScope submit error ${res.status}: ${text}`);
+      const text = await readResponseText(res);
+      throw new ImageGenHttpError(this.name, res.status, text, {
+        retryAfterMs: parseRetryAfterMs(res),
+      });
     }
 
     const json = (await res.json()) as { output?: { task_id?: string } };
@@ -97,7 +105,7 @@ export class ModelScopeProvider implements ImageGenProvider {
     return taskId;
   }
 
-  private async pollTask(taskId: string, signal?: AbortSignal): Promise<string[]> {
+  private async pollTask(apiKey: string, taskId: string, signal?: AbortSignal): Promise<string[]> {
     const url = `${TASK_URL}/${taskId}`;
 
     for (let i = 0; i < MAX_POLL_ATTEMPTS; i++) {
@@ -106,13 +114,21 @@ export class ModelScopeProvider implements ImageGenProvider {
       if (signal?.aborted) throw signal.reason ?? new Error("AbortError");
 
       const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${this.apiKey}` },
+        headers: { Authorization: `Bearer ${apiKey}` },
         signal,
       });
 
       if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(`ModelScope poll error ${res.status}: ${text}`);
+        // Polling errors should never cause a task resubmit. Treat rate limiting as transient.
+        if (res.status === 429) {
+          const retryAfterMs = parseRetryAfterMs(res) ?? POLL_INTERVAL_MS;
+          await sleep(retryAfterMs);
+          continue;
+        }
+        const text = await readResponseText(res);
+        throw new ImageGenHttpError(this.name, res.status, text, {
+          retryAfterMs: parseRetryAfterMs(res),
+        });
       }
 
       const json = (await res.json()) as TaskStatusResponse;
