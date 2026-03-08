@@ -300,7 +300,7 @@ export function createTelegramDraftStream(params: {
     }
   };
 
-  const { loop, update, stop, clear } = createFinalizableDraftLifecycle({
+  const lifecycle = createFinalizableDraftLifecycle({
     throttleMs,
     state: streamState,
     sendOrEditStreamMessage,
@@ -320,6 +320,42 @@ export function createTelegramDraftStream(params: {
     warnPrefix: "telegram stream preview cleanup failed",
   });
 
+  const clear = async () => {
+    // For standard message previews, clear() deletes the preview message (when present).
+    if (previewTransport !== "draft") {
+      await lifecycle.clear();
+      return;
+    }
+
+    // Draft previews are rendered via sendMessageDraft and have no message_id to delete.
+    // Clear them explicitly so Telegram's input area doesn't keep showing a stale copy.
+    await lifecycle.stopForClear();
+    if (resolvedDraftApi == null || streamDraftId == null) {
+      return;
+    }
+    const clearDraftId = streamDraftId;
+    const draftThreadParams =
+      threadParams?.message_thread_id != null
+        ? { message_thread_id: threadParams.message_thread_id }
+        : undefined;
+
+    try {
+      await resolvedDraftApi(chatId, clearDraftId, "", draftThreadParams);
+      return;
+    } catch (err) {
+      if (!draftThreadParams || !THREAD_NOT_FOUND_RE.test(String(err))) {
+        // Best-effort cleanup; draft clear failures are cosmetic.
+        return;
+      }
+    }
+
+    try {
+      await resolvedDraftApi(chatId, clearDraftId, "", undefined);
+    } catch {
+      // Best-effort cleanup; draft clear failures are cosmetic.
+    }
+  };
+
   const forceNewMessage = () => {
     generation += 1;
     streamMessageId = undefined;
@@ -328,20 +364,20 @@ export function createTelegramDraftStream(params: {
     }
     lastSentText = "";
     lastSentParseMode = undefined;
-    loop.resetPending();
-    loop.resetThrottleWindow();
+    lifecycle.loop.resetPending();
+    lifecycle.loop.resetThrottleWindow();
   };
 
   params.log?.(`telegram stream preview ready (maxChars=${maxChars}, throttleMs=${throttleMs})`);
 
   return {
-    update,
-    flush: loop.flush,
+    update: lifecycle.update,
+    flush: lifecycle.loop.flush,
     messageId: () => streamMessageId,
     previewMode: () => previewTransport,
     previewRevision: () => previewRevision,
     clear,
-    stop,
+    stop: lifecycle.stop,
     forceNewMessage,
   };
 }

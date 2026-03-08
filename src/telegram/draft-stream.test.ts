@@ -128,8 +128,16 @@ describe("createTelegramDraftStream", () => {
     );
     expect(api.sendMessage).not.toHaveBeenCalled();
     expect(api.editMessageText).not.toHaveBeenCalled();
+    const helloCall = api.sendMessageDraft.mock.calls.find((call) => call[2] === "Hello");
+    expect(helloCall).toBeDefined();
+    const draftId = helloCall?.[1];
     await stream.clear();
 
+    const clearCall = api.sendMessageDraft.mock.calls.find((call) => call[2] === "");
+    expect(clearCall).toBeDefined();
+    expect(clearCall?.[0]).toBe(123);
+    expect(clearCall?.[1]).toBe(draftId);
+    expect(clearCall?.[3]).toEqual({ message_thread_id: 42 });
     expect(api.deleteMessage).not.toHaveBeenCalled();
   });
 

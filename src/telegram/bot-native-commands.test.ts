@@ -115,7 +115,7 @@ describe("registerTelegramNativeCommands", () => {
     });
   });
 
-  it("truncates Telegram command registration to 100 commands", () => {
+  it("truncates Telegram command registration to 100 commands", async () => {
     const cfg: OpenClawConfig = {
       commands: { native: false },
     };
@@ -125,9 +125,11 @@ describe("registerTelegramNativeCommands", () => {
     }));
     const setMyCommands = vi.fn().mockResolvedValue(undefined);
     const runtimeLog = vi.fn();
+    // Use a unique accountId so cached hashes from local state do not skip menu sync.
+    const accountId = `test-truncate-${Date.now()}`;
 
     registerTelegramNativeCommands({
-      ...buildParams(cfg),
+      ...buildParams(cfg, accountId),
       bot: {
         api: {
           setMyCommands,
@@ -141,10 +143,7 @@ describe("registerTelegramNativeCommands", () => {
       nativeSkillsEnabled: false,
     });
 
-    const registeredCommands = setMyCommands.mock.calls[0]?.[0] as Array<{
-      command: string;
-      description: string;
-    }>;
+    const registeredCommands = await waitForRegisteredCommands(setMyCommands);
     expect(registeredCommands).toHaveLength(100);
     expect(registeredCommands).toEqual(customCommands.slice(0, 100));
     expect(runtimeLog).toHaveBeenCalledWith(
