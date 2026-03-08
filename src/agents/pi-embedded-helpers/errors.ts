@@ -92,6 +92,8 @@ export function isContextOverflowError(errorMessage?: string): boolean {
     lower.includes("maximum context length");
   return (
     lower.includes("request_too_large") ||
+    // pi-ai stop_reason variants (e.g. "Unhandled stop reason: model_context_window_exceeded")
+    lower.includes("context_window_exceeded") ||
     lower.includes("request exceeds the maximum size") ||
     lower.includes("context length exceeded") ||
     lower.includes("maximum context length") ||

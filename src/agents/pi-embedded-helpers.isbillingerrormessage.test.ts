@@ -235,6 +235,22 @@ describe("isContextOverflowError", () => {
     }
   });
 
+  it("matches model stopReason context overflow codes", () => {
+    const samples = [
+      // pi-ai stream handler default-case throw strings
+      "Unhandled stop reason: model_context_window_exceeded",
+      "Unhandled stop reason: context_window_exceeded",
+      // bare codes can also appear inside structured error payloads
+      "model_context_window_exceeded",
+      "context_window_exceeded",
+      '{"stop_reason":"model_context_window_exceeded"}',
+      '{"stop_reason":"context_window_exceeded"}',
+    ];
+    for (const sample of samples) {
+      expect(isContextOverflowError(sample)).toBe(true);
+    }
+  });
+
   it("matches 'exceeds model context window' in various formats", () => {
     const samples = [
       // Anthropic returns this JSON payload when prompt exceeds model context window.
@@ -352,6 +368,18 @@ describe("isLikelyContextOverflowError", () => {
       "Model context window is 128k tokens, you requested 256k tokens",
       "Context window exceeded: requested 12000 tokens",
       "Prompt too large for this model",
+    ];
+    for (const sample of samples) {
+      expect(isLikelyContextOverflowError(sample)).toBe(true);
+    }
+  });
+
+  it("matches context overflow stopReason codes", () => {
+    const samples = [
+      "Unhandled stop reason: model_context_window_exceeded",
+      "Unhandled stop reason: context_window_exceeded",
+      "model_context_window_exceeded",
+      "context_window_exceeded",
     ];
     for (const sample of samples) {
       expect(isLikelyContextOverflowError(sample)).toBe(true);
