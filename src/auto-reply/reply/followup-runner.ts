@@ -151,7 +151,7 @@ export function createFollowupRunner(params: {
             agentId: queued.run.agentId,
             sessionKey: queued.run.sessionKey,
           }),
-          run: (provider, model) => {
+          run: (provider, model, runOptions) => {
             const authProfile = resolveRunAuthProfile(queued.run, provider);
             return runEmbeddedPiAgent({
               sessionId: queued.run.sessionId,
@@ -186,6 +186,7 @@ export function createFollowupRunner(params: {
               provider,
               model,
               ...authProfile,
+              allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
               thinkLevel: queued.run.thinkLevel,
               verboseLevel: queued.run.verboseLevel,
               reasoningLevel: queued.run.reasoningLevel,

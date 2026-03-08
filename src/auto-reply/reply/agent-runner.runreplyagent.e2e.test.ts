@@ -58,7 +58,11 @@ vi.mock("../../agents/model-fallback.js", () => ({
   }: {
     provider: string;
     model: string;
-    run: (provider: string, model: string) => Promise<unknown>;
+    run: (
+      provider: string,
+      model: string,
+      options?: { allowTransientCooldownProbe?: boolean },
+    ) => Promise<unknown>;
   }) => ({
     result: await run(provider, model),
     provider,
@@ -716,7 +720,15 @@ describe("runReplyAgent typing (heartbeat)", () => {
         meta: {},
       });
       vi.spyOn(modelFallbackModule, "runWithModelFallback").mockImplementationOnce(
-        async ({ run }: { run: (provider: string, model: string) => Promise<unknown> }) => ({
+        async ({
+          run,
+        }: {
+          run: (
+            provider: string,
+            model: string,
+            options?: { allowTransientCooldownProbe?: boolean },
+          ) => Promise<unknown>;
+        }) => ({
           result: await run("deepinfra", "moonshotai/Kimi-K2.5"),
           provider: "deepinfra",
           model: "moonshotai/Kimi-K2.5",
@@ -777,7 +789,15 @@ describe("runReplyAgent typing (heartbeat)", () => {
     const fallbackSpy = vi
       .spyOn(modelFallbackModule, "runWithModelFallback")
       .mockImplementation(
-        async ({ run }: { run: (provider: string, model: string) => Promise<unknown> }) => ({
+        async ({
+          run,
+        }: {
+          run: (
+            provider: string,
+            model: string,
+            options?: { allowTransientCooldownProbe?: boolean },
+          ) => Promise<unknown>;
+        }) => ({
           result: await run("deepinfra", "moonshotai/Kimi-K2.5"),
           provider: "deepinfra",
           model: "moonshotai/Kimi-K2.5",
@@ -840,7 +860,11 @@ describe("runReplyAgent typing (heartbeat)", () => {
         }: {
           provider: string;
           model: string;
-          run: (provider: string, model: string) => Promise<unknown>;
+          run: (
+            provider: string,
+            model: string,
+            options?: { allowTransientCooldownProbe?: boolean },
+          ) => Promise<unknown>;
         }) => {
           callCount += 1;
           if (callCount === 2) {
@@ -910,7 +934,11 @@ describe("runReplyAgent typing (heartbeat)", () => {
         }: {
           provider: string;
           model: string;
-          run: (provider: string, model: string) => Promise<unknown>;
+          run: (
+            provider: string,
+            model: string,
+            options?: { allowTransientCooldownProbe?: boolean },
+          ) => Promise<unknown>;
         }) => {
           callCount += 1;
           if (callCount === 1) {
@@ -990,7 +1018,11 @@ describe("runReplyAgent typing (heartbeat)", () => {
         }: {
           provider: string;
           model: string;
-          run: (provider: string, model: string) => Promise<unknown>;
+          run: (
+            provider: string,
+            model: string,
+            options?: { allowTransientCooldownProbe?: boolean },
+          ) => Promise<unknown>;
         }) => {
           callCount += 1;
           if (callCount === 1) {
@@ -1053,6 +1085,11 @@ describe("runReplyAgent typing (heartbeat)", () => {
         expectedReason: "rate limit",
       },
       {
+        existingReason: undefined,
+        reportedReason: "overloaded",
+        expectedReason: "overloaded",
+      },
+      {
         existingReason: "rate limit",
         reportedReason: "timeout",
         expectedReason: "timeout",
@@ -1078,7 +1115,15 @@ describe("runReplyAgent typing (heartbeat)", () => {
       const fallbackSpy = vi
         .spyOn(modelFallbackModule, "runWithModelFallback")
         .mockImplementation(
-          async ({ run }: { run: (provider: string, model: string) => Promise<unknown> }) => ({
+          async ({
+            run,
+          }: {
+            run: (
+              provider: string,
+              model: string,
+              options?: { allowTransientCooldownProbe?: boolean },
+            ) => Promise<unknown>;
+          }) => ({
             result: await run("deepinfra", "moonshotai/Kimi-K2.5"),
             provider: "deepinfra",
             model: "moonshotai/Kimi-K2.5",

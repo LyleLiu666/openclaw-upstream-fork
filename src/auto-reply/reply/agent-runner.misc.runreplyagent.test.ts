@@ -20,7 +20,11 @@ vi.mock("../../agents/model-fallback.js", () => ({
   runWithModelFallback: (params: {
     provider: string;
     model: string;
-    run: (provider: string, model: string) => Promise<unknown>;
+    run: (
+      provider: string,
+      model: string,
+      options?: { allowTransientCooldownProbe?: boolean },
+    ) => Promise<unknown>;
   }) => runWithModelFallbackMock(params),
 }));
 
@@ -81,7 +85,11 @@ import { runReplyAgent } from "./agent-runner.js";
 type RunWithModelFallbackParams = {
   provider: string;
   model: string;
-  run: (provider: string, model: string) => Promise<unknown>;
+  run: (
+    provider: string,
+    model: string,
+    options?: { allowTransientCooldownProbe?: boolean },
+  ) => Promise<unknown>;
 };
 
 beforeEach(() => {

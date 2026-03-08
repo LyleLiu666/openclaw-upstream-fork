@@ -16,8 +16,9 @@ const ERROR_PATTERNS = {
   overloaded: [
     /overloaded_error|"type"\s*:\s*"overloaded_error"/i,
     "overloaded",
-    "service unavailable",
     "high demand",
+    // Treat "service unavailable" as overload only when paired with capacity-style hints.
+    /service unavailable.*(capacity|overload|busy|high demand|temporar(?:ily|y))/i,
   ],
   timeout: [
     "timeout",
@@ -28,6 +29,7 @@ const ERROR_PATTERNS = {
     "network error",
     "network request failed",
     "fetch failed",
+    "service unavailable",
     "socket hang up",
     /\beconn(?:refused|reset|aborted)\b/i,
     /\benotfound\b/i,

@@ -43,7 +43,13 @@ describe("runCronIsolatedAgentTurn — skill filter", () => {
 
   function mockCliFallbackInvocation() {
     runWithModelFallbackMock.mockImplementationOnce(
-      async (params: { run: (provider: string, model: string) => Promise<unknown> }) => {
+      async (params: {
+        run: (
+          provider: string,
+          model: string,
+          options?: { allowTransientCooldownProbe?: boolean },
+        ) => Promise<unknown>;
+      }) => {
         const result = await params.run("claude-cli", "claude-opus-4-6");
         return { result, provider: "claude-cli", model: "claude-opus-4-6", attempts: [] };
       },

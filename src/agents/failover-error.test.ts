@@ -21,8 +21,8 @@ describe("failover-error", () => {
     expect(resolveFailoverReasonFromError({ status: 502 })).toBe("timeout");
     expect(resolveFailoverReasonFromError({ status: 503 })).toBe("timeout");
     expect(resolveFailoverReasonFromError({ status: 504 })).toBe("timeout");
-    // Anthropic 529 (overloaded) should trigger failover as rate_limit.
-    expect(resolveFailoverReasonFromError({ status: 529 })).toBe("rate_limit");
+    // Anthropic 529 (overloaded) should trigger failover as overloaded.
+    expect(resolveFailoverReasonFromError({ status: 529 })).toBe("overloaded");
   });
 
   it("infers format errors from error messages", () => {
@@ -124,6 +124,10 @@ describe("failover-error", () => {
 
   it("resolveFailoverStatus maps auth_permanent to 403", () => {
     expect(resolveFailoverStatus("auth_permanent")).toBe(403);
+  });
+
+  it("maps overloaded to a 503 fallback status", () => {
+    expect(resolveFailoverStatus("overloaded")).toBe(503);
   });
 
   it("coerces permanent auth error with correct reason", () => {

@@ -457,7 +457,7 @@ export async function runCronIsolatedAgentTurn(params: {
       agentDir,
       fallbacksOverride:
         payloadFallbacks ?? resolveAgentModelFallbacksOverride(params.cfg, agentId),
-      run: (providerOverride, modelOverride) => {
+      run: (providerOverride, modelOverride, runOptions) => {
         if (abortSignal?.aborted) {
           throw new Error(abortReason());
         }
@@ -510,6 +510,7 @@ export async function runCronIsolatedAgentTurn(params: {
           bootstrapContextMode: agentPayload?.lightContext ? "lightweight" : undefined,
           bootstrapContextRunKind: "cron",
           runId: cronSession.sessionEntry.sessionId,
+          allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
           // Only enforce an explicit message target when the cron delivery target
           // was successfully resolved. When resolution fails the agent should not
           // be blocked by a target it cannot satisfy (#27898).
