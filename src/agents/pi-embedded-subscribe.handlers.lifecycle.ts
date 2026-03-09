@@ -1,6 +1,7 @@
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createInlineCodeState } from "../markdown/code-spans.js";
 import { formatAssistantErrorText } from "./pi-embedded-helpers.js";
+import { flushBlockReplyBoundaryFireAndForget } from "./pi-embedded-subscribe.flush-boundary.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
 import { isAssistantMessage } from "./pi-embedded-utils.js";
 
@@ -72,10 +73,13 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext) {
     });
   }
 
-  ctx.flushBlockReplyBuffer();
   // Flush the reply pipeline so the response reaches the channel before
-  // compaction wait blocks the run. This mirrors the existing tool-start flush.
-  void ctx.params.onBlockReplyFlush?.();
+  // compaction wait blocks the run. This mirrors the existing tool-start flush,
+  // but intentionally stays fire-and-forget at agent end.
+  flushBlockReplyBoundaryFireAndForget({
+    flushBlockReplyBuffer: ctx.flushBlockReplyBuffer,
+    onBlockReplyFlush: ctx.params.onBlockReplyFlush,
+  });
 
   ctx.state.blockState.thinking = false;
   ctx.state.blockState.final = false;

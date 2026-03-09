@@ -4,6 +4,7 @@ import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import type { PluginHookAfterToolCallEvent } from "../plugins/types.js";
 import { normalizeTextForComparison } from "./pi-embedded-helpers.js";
 import { isMessagingTool, isMessagingToolSendAction } from "./pi-embedded-messaging.js";
+import { flushBlockReplyBoundaryAndWait } from "./pi-embedded-subscribe.flush-boundary.js";
 import type {
   ToolCallSummary,
   ToolHandlerContext,
@@ -182,10 +183,10 @@ export async function handleToolExecutionStart(
   evt: AgentEvent & { toolName: string; toolCallId: string; args: unknown },
 ) {
   // Flush pending block replies to preserve message boundaries before tool execution.
-  ctx.flushBlockReplyBuffer();
-  if (ctx.params.onBlockReplyFlush) {
-    await ctx.params.onBlockReplyFlush();
-  }
+  await flushBlockReplyBoundaryAndWait({
+    flushBlockReplyBuffer: ctx.flushBlockReplyBuffer,
+    onBlockReplyFlush: ctx.params.onBlockReplyFlush,
+  });
 
   const rawToolName = String(evt.toolName);
   const toolName = normalizeToolName(rawToolName);
