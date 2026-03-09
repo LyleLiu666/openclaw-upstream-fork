@@ -10,6 +10,7 @@ vi.mock("../infra/agent-events.js", () => ({
 function createContext(
   lastAssistant: unknown,
   overrides?: {
+    pendingCompactionRetry?: number;
     onAgentEvent?: (event: unknown) => void;
     onBlockReplyFlush?: () => void | Promise<void>;
   },
@@ -27,7 +28,7 @@ function createContext(
     },
     state: {
       lastAssistant: lastAssistant as EmbeddedPiSubscribeContext["state"]["lastAssistant"],
-      pendingCompactionRetry: 0,
+      pendingCompactionRetry: overrides?.pendingCompactionRetry ?? 0,
       blockState: {
         thinking: true,
         final: true,
@@ -93,6 +94,42 @@ describe("handleAgentEnd", () => {
     expect(onBlockReplyFlush).toHaveBeenCalledTimes(1);
     expect(ctx.flushBlockReplyBuffer.mock.invocationCallOrder[0]).toBeLessThan(
       onBlockReplyFlush.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("resolves pending compaction retries instead of finalizing compaction wait", () => {
+    const onBlockReplyFlush = vi.fn();
+    const ctx = createContext(undefined, {
+      pendingCompactionRetry: 2,
+      onBlockReplyFlush,
+    });
+
+    handleAgentEnd(ctx);
+
+    expect(ctx.flushBlockReplyBuffer).toHaveBeenCalledTimes(1);
+    expect(onBlockReplyFlush).toHaveBeenCalledTimes(1);
+    expect(ctx.resolveCompactionRetry).toHaveBeenCalledTimes(1);
+    expect(ctx.maybeResolveCompactionWait).not.toHaveBeenCalled();
+    expect(onBlockReplyFlush.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(ctx.resolveCompactionRetry).mock.invocationCallOrder[0],
+    );
+  });
+
+  it("finalizes compaction wait only when no compaction retries remain", () => {
+    const onBlockReplyFlush = vi.fn();
+    const ctx = createContext(undefined, {
+      pendingCompactionRetry: 0,
+      onBlockReplyFlush,
+    });
+
+    handleAgentEnd(ctx);
+
+    expect(ctx.flushBlockReplyBuffer).toHaveBeenCalledTimes(1);
+    expect(onBlockReplyFlush).toHaveBeenCalledTimes(1);
+    expect(ctx.resolveCompactionRetry).not.toHaveBeenCalled();
+    expect(ctx.maybeResolveCompactionWait).toHaveBeenCalledTimes(1);
+    expect(onBlockReplyFlush.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(ctx.maybeResolveCompactionWait).mock.invocationCallOrder[0],
     );
   });
 });
