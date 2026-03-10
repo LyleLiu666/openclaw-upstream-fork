@@ -110,6 +110,7 @@ import { installToolResultContextGuard } from "../tool-result-context-guard.js";
 import { splitSdkTools } from "../tool-split.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
 import { flushPendingToolResultsAfterIdle } from "../wait-for-idle-before-flush.js";
+import { waitForCompactionRetryWithAggregateTimeout } from "./compaction-retry-aggregate-timeout.js";
 import {
   selectCompactionTimeoutSnapshot,
   shouldFlagCompactionTimeout,
@@ -482,13 +483,28 @@ export async function waitForReplyPipelineFlushBeforeCompaction(params: {
   onBlockReplyFlush?: () => void | Promise<void>;
   waitForCompactionRetry: () => Promise<void>;
   abortable: <T>(promise: Promise<T>) => Promise<T>;
-}): Promise<void> {
+  compactionRetryAggregateTimeoutMs?: number;
+  onCompactionRetryAggregateTimeout?: () => void;
+  isCompactionStillInFlight?: () => boolean;
+}): Promise<{ timedOut: boolean }> {
   // Drain buffered block replies before compaction wait so finished assistant
   // output is delivered immediately instead of sitting behind long compaction.
   if (params.onBlockReplyFlush) {
     await params.onBlockReplyFlush();
   }
+
+  if (typeof params.compactionRetryAggregateTimeoutMs === "number") {
+    return await waitForCompactionRetryWithAggregateTimeout({
+      waitForCompactionRetry: params.waitForCompactionRetry,
+      abortable: params.abortable,
+      aggregateTimeoutMs: params.compactionRetryAggregateTimeoutMs,
+      onTimeout: params.onCompactionRetryAggregateTimeout,
+      isCompactionStillInFlight: params.isCompactionStillInFlight,
+    });
+  }
+
   await params.abortable(params.waitForCompactionRetry());
+  return { timedOut: false };
 }
 
 function summarizeMessagePayload(msg: AgentMessage): { textChars: number; imageBlocks: number } {
@@ -1525,12 +1541,24 @@ export async function runEmbeddedAttempt(
         const preCompactionSnapshot = wasCompactingBefore || wasCompactingAfter ? null : snapshot;
         const preCompactionSessionId = activeSession.sessionId;
 
+        const COMPACTION_RETRY_AGGREGATE_TIMEOUT_MS = 60_000;
+
         try {
-          await waitForReplyPipelineFlushBeforeCompaction({
+          const compactionRetryWait = await waitForReplyPipelineFlushBeforeCompaction({
             onBlockReplyFlush: params.onBlockReplyFlush,
             waitForCompactionRetry,
             abortable,
+            compactionRetryAggregateTimeoutMs: COMPACTION_RETRY_AGGREGATE_TIMEOUT_MS,
+            isCompactionStillInFlight: () => activeSession.isCompacting,
           });
+          if (compactionRetryWait.timedOut) {
+            timedOutDuringCompaction = true;
+            if (!isProbeSession) {
+              log.warn(
+                `compaction retry aggregate timeout (${COMPACTION_RETRY_AGGREGATE_TIMEOUT_MS}ms): proceeding with pre-compaction state runId=${params.runId} sessionId=${params.sessionId}`,
+              );
+            }
+          }
         } catch (err) {
           if (isRunnerAbortError(err)) {
             if (!promptError) {

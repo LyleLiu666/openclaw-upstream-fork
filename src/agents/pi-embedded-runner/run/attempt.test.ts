@@ -153,8 +153,9 @@ describe("waitForReplyPipelineFlushBeforeCompaction", () => {
     expect(releaseFlush).toBeTypeOf("function");
 
     releaseFlush?.();
-    await pending;
+    const result = await pending;
 
+    expect(result.timedOut).toBe(false);
     expect(waitForCompactionRetry).toHaveBeenCalledTimes(1);
     expect(abortableSpy).toHaveBeenCalledTimes(1);
   });
@@ -165,13 +166,44 @@ describe("waitForReplyPipelineFlushBeforeCompaction", () => {
     const abortable = <T>(promise: Promise<T>) =>
       abortableSpy(promise as Promise<void>) as Promise<T>;
 
-    await waitForReplyPipelineFlushBeforeCompaction({
+    const result = await waitForReplyPipelineFlushBeforeCompaction({
       waitForCompactionRetry,
       abortable,
     });
 
+    expect(result.timedOut).toBe(false);
     expect(waitForCompactionRetry).toHaveBeenCalledTimes(1);
     expect(abortableSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns a compaction timeout signal when retry wait stays idle past the timeout window", async () => {
+    vi.useFakeTimers();
+    try {
+      const onCompactionRetryAggregateTimeout = vi.fn();
+      const waitForCompactionRetry = vi.fn(async () => await new Promise<void>(() => {}));
+      const abortableSpy = vi.fn(async (promise: Promise<void>) => await promise);
+      const abortable = <T>(promise: Promise<T>) =>
+        abortableSpy(promise as Promise<void>) as Promise<T>;
+
+      const pending = waitForReplyPipelineFlushBeforeCompaction({
+        waitForCompactionRetry,
+        abortable,
+        compactionRetryAggregateTimeoutMs: 60_000,
+        isCompactionStillInFlight: () => false,
+        onCompactionRetryAggregateTimeout,
+      });
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      const result = await pending;
+
+      expect(result.timedOut).toBe(true);
+      expect(onCompactionRetryAggregateTimeout).toHaveBeenCalledTimes(1);
+      expect(waitForCompactionRetry).toHaveBeenCalledTimes(1);
+      expect(abortableSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      await vi.runOnlyPendingTimersAsync();
+      vi.useRealTimers();
+    }
   });
 });
 
